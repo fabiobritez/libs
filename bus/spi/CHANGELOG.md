@@ -1,0 +1,23 @@
+# Cambios de `spi`
+
+El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
+las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
+puede cambiar.
+
+## [0.1.0] - sin publicar
+
+### Agregado
+
+- Handle opaco por nodo `spidev` (un chip select): `spi_open`, `spi_close`.
+  Una segunda apertura del mismo nodo con la librería da `-EBUSY` (`flock`
+  advisory, también entre procesos). `spi_close` tiene el contrato de
+  `close(2)`/`free`; con el handle tomado da `-EBUSY` sin cerrar, como ayuda
+  de depuración.
+- Mutex recursivo por handle: `spi_lock`, `spi_unlock`.
+- `spi_set_mode`: CPOL y CPHA del nodo, conservando los demás flags. Es
+  estado del nodo en el kernel y persiste después de cerrar.
+- `spi_xfer`: un solo `SPI_IOC_MESSAGE(1)`, full duplex, a la velocidad del
+  nodo, palabras de 8 bits, hasta 4096 bytes; `tx` o `rx` pueden ser `NULL`.
+- `spi_version` y las macros `SPI_VERSION_*`.
+- Programa de placa `spi_check`: sin opciones no emite tramas ni escribe
+  modos; `-x` exige `-M` y muestra la respuesta sin validarla.

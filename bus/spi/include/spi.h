@@ -1,0 +1,77 @@
+/*
+ * spi - SPI transport over Linux spidev.
+ *
+ * Every function returns 0 or -errno. An error from the kernel reaches the
+ * caller unchanged, and on error no output is written.
+ */
+#ifndef DRIVERS_SPI_H
+#define DRIVERS_SPI_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SPI_VERSION_MAJOR 0
+#define SPI_VERSION_MINOR 1
+#define SPI_VERSION_PATCH 0
+
+/* One open spidev node, that is, one chip select. Opaque: only spi_open
+ * creates it. */
+struct spi;
+
+/* "MAJOR.MINOR.PATCH+<commit>" */
+const char *spi_version(void);
+
+/*
+ * Opens a node by path ("/dev/spidev2.0"). The path must be a spidev node:
+ * the check is an ioctl, which another character device may act on.
+ * Errors: those of open(2) (-ENOENT, -EACCES, -EISDIR, ...); -ENOTTY if
+ * the file does not answer the spidev ioctl; -EBUSY if the node is already
+ * open through this library, in this process or in another one (an
+ * advisory flock). Changes no setting of the node. A handle must not be
+ * used in a child after fork().
+ */
+int spi_open(const char *path, struct spi **out);
+
+/*
+ * Like close(2) and free(): no other thread may use the handle during or
+ * after the call. Returns -EBUSY without closing if the handle is held;
+ * that catches some misuse, it is not a protection.
+ */
+int spi_close(struct spi *dev);
+
+/*
+ * Holds the handle (one chip select, not the whole bus) for a sequence.
+ * The mutex is recursive: every function of this library, and of the
+ * libraries built on it, works with it held. spi_unlock gives -EPERM if
+ * the calling thread does not hold the handle.
+ */
+int spi_lock(struct spi *dev);
+int spi_unlock(struct spi *dev);
+
+/*
+ * Sets clock polarity and phase (mode 0 to 3) and keeps every other mode
+ * flag of the node. This changes node state in the kernel: it applies to
+ * every user of the node, persists after spi_close, and whoever opens the
+ * node next inherits it.
+ */
+int spi_set_mode(struct spi *dev, unsigned mode);
+
+/*
+ * The only function that reaches the bus: one transfer of len bytes, full
+ * duplex, at the node's speed, chip select asserted from start to end (on
+ * the DesignWare controller only while its FIFO does not run dry; see
+ * LEEME.md). tx NULL sends zeros; rx NULL discards what arrives; not both.
+ * 1 <= len <= 4096, and -EMSGSIZE above. Words are always 8 bits. tx and
+ * rx may be the same buffer.
+ */
+int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

@@ -1,0 +1,494 @@
+# `spi`: transporte SPI sobre `spidev`
+
+Transporte SPI para Linux 4.1 con `spidev`. Un handle es un nodo
+(`/dev/spidevB.C`), o sea un chip select. Todo lo que llega al bus pasa por
+una sola función, `spi_xfer`, que hace un único `ioctl(SPI_IOC_MESSAGE(1))`.
+Es la base de los drivers de chips SPI; el primero va a ser el ADS7953.
+
+- Versión: `0.1.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Dependencias: ninguna (`DEPENDS` vacío). Linkear con `-lpthread`.
+- No hay pruebas de PC (`test/`): la librería no tiene funciones puras. Los
+  caminos de error que no necesitan el bus los prueba `spi_check`.
+
+## API
+
+```c
+#include "spi.h"
+
+const char *spi_version(void);                      /* "0.1.0+<commit>" */
+
+int spi_open(const char *path, struct spi **out);   /* "/dev/spidev2.0" */
+int spi_close(struct spi *dev);
+
+int spi_lock(struct spi *dev);
+int spi_unlock(struct spi *dev);
+
+int spi_set_mode(struct spi *dev, unsigned mode);   /* 0 a 3 */
+
+int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len);
+```
+
+Ejemplo: una trama de 16 bits, y una secuencia con el handle tomado.
+
+```c
+struct spi *dev = NULL;
+uint8_t tx[2] = { 0x12, 0x80 }, rx[2];
+int r;
+
+r = spi_open("/dev/spidev2.0", &dev);
+if (r)
+	return r;                    /* -ENOENT, -EACCES, -ENOTTY, -EBUSY, ... */
+r = spi_set_mode(dev, 0);           /* lo que pide el chip */
+if (!r)
+	r = spi_xfer(dev, tx, rx, sizeof(tx));   /* CS baja, 16 SCLK, CS sube */
+
+spi_lock(dev);                      /* nadie más usa este handle hasta unlock */
+/* varias tramas seguidas, o un pin de la FPGA y después la trama */
+spi_unlock(dev);
+
+spi_close(dev);
+```
+
+La API es mínima a propósito: el ADS7953, el primer chip, habla con tramas
+de 16 SCLK, una por cada flanco de bajada de CS, y eso es exactamente un
+`spi_xfer` de 2 bytes. Lo que podría hacer falta más adelante está en «Qué
+quedó afuera».
+
+### Reglas comunes
+
+- Toda función devuelve `0` o `-errno`. **En error no escribe ninguna salida**
+  (`*out`, `rx`).
+- El orden de los parámetros es: handle, qué, salidas.
+- Argumentos inválidos dan `-EINVAL` y **no llegan al kernel**: handle o
+  salida `NULL`, `len` en cero, `tx` y `rx` en `NULL` a la vez, modo mayor
+  que 3.
+- `len` mayor que 4096 da `-EMSGSIZE`, también sin llegar al kernel (ver
+  «Largo máximo»).
+
+### Apertura y cierre
+
+- **La ruta tiene que ser un nodo `spidev`.** `spi_open` abre con
+  `O_RDWR | O_CLOEXEC` y comprueba con `SPI_IOC_RD_MODE` (una lectura).
+  No hace un `stat` antes: abrir otro dispositivo de caracteres y mandarle
+  ese `ioctl` puede tener efectos en ese dispositivo. Errores: el `errno` de
+  `open` (`-ENOENT`, `-EACCES`, `-EISDIR` en un directorio); `-ENOTTY` si
+  no responde el `ioctl` (un archivo común, `/dev/null`). **No cambia nada
+  del nodo**: ni modo, ni velocidad, ni bits por palabra.
+- **Doble apertura: `-EBUSY`.** `spi_open` toma `flock(LOCK_EX | LOCK_NB)`
+  sobre el nodo: abrir dos veces el mismo nodo con esta librería da
+  `-EBUSY`, en el mismo proceso o desde otro. Dos handles serían dos mutex
+  para un solo chip select. Es un lock *advisory*: no frena a un programa que
+  no lo toma (un `spidev_test`, o las lecturas de configuración de
+  `spi_check`, que usan un descriptor propio sin `flock`). **No es el
+  mecanismo de exclusión entre hilos**: para eso está el mutex.
+- **Un handle no se usa en el hijo después de `fork`**: el descriptor (y su
+  `flock`) se heredan, pero el mutex no tiene sentido en otro proceso.
+- `spi_close` tiene el contrato de `close(2)` y `free`: **el que llama
+  garantiza que ningún otro hilo usa el handle, ni durante ni después**. Como
+  ayuda de depuración, si el mutex está tomado (`pthread_mutex_destroy` da
+  `EBUSY`) devuelve `-EBUSY` sin cerrar nada. Eso detecta algunos errores de
+  uso; no es una protección. Si no, libera el handle siempre; un error de
+  `close(2)` se informa, pero Linux libera el descriptor y el `flock` igual.
+
+### Hilos y `spi_lock`
+
+- Cada handle tiene un mutex recursivo, y todo su estado (descriptor,
+  buffer de recepción) está bajo ese mutex.
+- **El lock es por chip select, no por bus.** Dos nodos del mismo
+  controlador (`spidev0.0` y un futuro `spidev0.1`) tienen handles y mutex
+  distintos. El kernel serializa los mensajes de un controlador, así que dos
+  tramas nunca se mezclan, pero entre dos `spi_xfer` de una secuencia bajo
+  `spi_lock` puede pasar una trama a otro chip select del mismo bus. Para SPI
+  eso no importa (cada chip mira solo su CS), salvo que la secuencia
+  dependa de algo compartido, como un pin de la FPGA: eso lo coordina la
+  aplicación. En la placa hay un solo chip select por controlador.
+- `spi_lock`/`spi_unlock` toman el handle para una secuencia. Toda función
+  lo toma aunque el que llama ya lo tenga, así que se pueden anidar.
+- `spi_unlock` da `-EPERM` si el hilo que llama no tiene el handle (es el
+  error de glibc para un mutex recursivo ajeno o libre).
+- El kernel ya hace atómica cada transferencia. `spi_lock` sirve para
+  secuencias: en el ADS7953, el dato del canal pedido en la trama N sale en
+  la N + 2; o una trama que necesita antes un pin de la FPGA.
+- Con Go (cgo): **nunca dejar el handle tomado entre dos llamadas cgo**. La
+  secuencia entera va en una sola función C. Una goroutine puede cambiar de
+  hilo entre llamadas, y entonces `spi_unlock` daría `-EPERM`.
+
+### Modo: `spi_set_mode`
+
+Hace falta. El modo lo pide el chip (el ADS7953 es modo 0: lee SDI en el
+flanco de subida y cambia SDO en el de bajada, con SCLK en reposo bajo), y
+el device tree deja `spidev0.0` y `spidev1.0` en modo 1. `spidev` no permite
+pasar el modo por transferencia: es estado del nodo.
+
+- `mode` es 0 a 3 (bit 0 CPHA, bit 1 CPOL). Lee el modo con
+  `SPI_IOC_RD_MODE32`, cambia solo esos dos bits y escribe con
+  `SPI_IOC_WR_MODE32`. **Los demás flags (`CS_HIGH`, `LSB_FIRST`, `3WIRE`,
+  `LOOP`) quedan como estaban**: son de la placa, los pone el device tree.
+  Se usa la forma de 32 bits porque la de 8 borra los flags de los bits 8 a
+  11. Los headers del toolchain (Linux 3.1) no traen `MODE32`; la librería
+  define el número, que existe desde Linux 3.15.
+- Si el modo ya es el pedido no escribe nada (no llama a `spi_setup()`).
+- **Cambia estado del nodo en el kernel: vale para todos los que lo abran,
+  persiste después de `spi_close` y lo hereda el próximo que abra el nodo**,
+  hasta que alguien lo vuelva a escribir o se reinicie. En 4.1,
+  `SPI_IOC_WR_MODE` modifica `spi->mode` del `spi_device`. Por eso el driver
+  de un chip fija el modo antes de hablar y no supone el que encontró.
+- Si el controlador no soporta el modo, el kernel da `-EINVAL` y deja el modo
+  anterior (`spi_setup()` falla y `spidev` restaura `spi->mode`).
+- Un cambio que el kernel acepta corre `spi_setup()`, que deja el chip
+  select en su nivel inactivo; con `cs-gpios` en el device tree eso mueve el
+  GPIO (al nivel inactivo, donde ya debería estar).
+
+### Velocidad: la del nodo
+
+No hay función de velocidad: cada transferencia va con `speed_hz = 0`, o sea
+la velocidad por defecto del nodo (`SPI_IOC_RD_MAX_SPEED_HZ`), que el device
+tree fija por chip select (`spi-max-frequency`). Razones:
+
+- el controlador Altera ignora la velocidad: la SCLK es la del IP;
+- en el DesignWare lo pedido no es lo obtenido (divisor par, truncado a 16
+  bits, puede salir más rápido que lo pedido: ver «Los dos controladores»);
+- agregarla después no rompe nada; sacarla, sí.
+
+En 4.1 otro programa puede cambiar la velocidad por defecto con
+`SPI_IOC_WR_MAX_SPEED_HZ`, y el cambio dura hasta que se cierra el último
+descriptor del nodo. La librería nunca la escribe.
+
+### Palabras de 8 bits
+
+Siempre. Cada transferencia lleva `bits_per_word = 8`, así que un tamaño de
+palabra que haya dejado otro usuario en el nodo no aplica. Con palabras de 8
+bits el orden en memoria es el orden en el cable (MSB primero de `tx[0]`);
+con 16 bits el kernel toma palabras en el orden del host y el ARM es little
+endian, así que el driver de cada chip tendría que dar vuelta los bytes. No
+encontré un chip de la lista que lo necesite. **Hay que medirlo en la
+placa** (ver «Riesgos»): si un controlador sube CS entre bytes, una trama de
+16 bits necesitaría palabras de 16.
+
+### `spi_xfer`
+
+- Un solo `ioctl(SPI_IOC_MESSAGE(1))` con una transferencia de `len` bytes,
+  full duplex, a la velocidad del nodo: sale `tx` y entra lo que llega en
+  `rx`, byte a byte en el mismo orden.
+- CS se baja al empezar y se sube al terminar. **Salvedad del DesignWare**:
+  con el CS nativo, el hardware lo mantiene bajo solo mientras la FIFO tiene
+  datos (ver «Los dos controladores»).
+- `tx` en `NULL`: se mandan ceros (lo dice `spidev.h`, y los dos drivers lo
+  hacen así). Es "solo leer", pero MOSI igual se mueve.
+- `rx` en `NULL`: lo que llega se descarta. Es "solo escribir".
+- Los dos en `NULL` dan `-EINVAL`. `len` en cero da `-EINVAL`.
+- `tx` y `rx` pueden ser el mismo buffer: el kernel copia `tx` antes de
+  transmitir, y `rx` se escribe al final.
+- `tx` nunca se modifica.
+
+### Largo máximo
+
+`spidev` tiene un buffer de rebote de `bufsiz` bytes para `tx` y otro para
+`rx`. `bufsiz` es un parámetro del módulo (4096 por defecto, se ve en
+`/sys/module/spidev/parameters/bufsiz`) y pasarlo da `-EMSGSIZE`.
+
+La librería fija su propio máximo en **4096** y da `-EMSGSIZE` arriba de eso
+sin llegar al kernel: es el mismo código que daría el kernel con el valor
+por defecto, así que "demasiado largo" es un solo error venga de donde
+venga. Si en la placa `bufsiz` fuera menor, el error de 4.1 llega igual
+(`-EMSGSIZE`). Si fuera mayor, la librería no lo aprovecha. El máximo es
+fijo para no depender de un archivo de `sysfs` en cada apertura; el handle
+tiene un buffer de 4096 bytes (ver «Salidas sin cambio»).
+
+### Errores
+
+**El `errno` del kernel llega sin cambios.** Según el fuente de Linux 4.1:
+
+| Código | De dónde sale |
+|---|---|
+| `-EINVAL` | `spi_setup()` rechaza un modo; el núcleo SPI rechaza la transferencia (`__spi_validate`) |
+| `-EMSGSIZE` | `len` mayor que `bufsiz` de `spidev` |
+| `-EFAULT` | un buffer del que llama que el kernel no puede leer (`tx`) |
+| `-ETIMEDOUT` | DesignWare: la transferencia no terminó en `2 × (len × 8 / velocidad) + 100 ms` |
+| `-EIO` | DesignWare: desborde de FIFO. También lo da la librería si el kernel informa menos bytes que `len` (en 4.1 no pasa: `spidev` devuelve siempre el total) |
+| `-ESHUTDOWN` | el `spi_device` se quitó con el nodo abierto |
+| `-ENOMEM` | el kernel no pudo reservar memoria para el mensaje |
+
+El driver de Altera puede dar `-EREMOTEIO` si transfiere menos palabras que
+las pedidas, pero con palabras de 8 bits su cuenta es siempre `len`: no
+ocurre con esta librería.
+
+**`EINTR`**: se devuelve `-EINTR` y no se reintenta: repetir una trama puede
+repetir una escritura que ya llegó al chip. En 4.1 no debería ocurrir:
+`spidev` toma su lock con `mutex_lock` y espera con `wait_for_completion`,
+y ninguno de los dos se interrumpe con una señal. Una señal que llega en
+medio de una transferencia se atiende cuando la transferencia termina.
+
+### Salidas sin cambio
+
+En `drivers/spi/spidev.c` de 4.1 (`spidev_message`), el kernel copia `rx` al
+espacio de usuario solo si la transferencia terminó bien, pero lo copia de a
+una transferencia y corta en la primera falla: un `-EFAULT` a mitad de la
+copia deja parte de `rx` escrito. Para no depender de eso, `spi_xfer` recibe
+en un buffer propio del handle (4096 bytes) y copia a `rx` solo si el
+`ioctl` salió bien y con el largo completo.
+
+### Los dos controladores en Linux 4.1
+
+| | DesignWare (`spi-dw`, `spidev0.0`, `spidev1.0`) | Altera (`spi-altera`, `spidev2.0`) |
+|---|---|---|
+| Modos | 0 a 3 (`mode_bits` = CPOL, CPHA, LOOP). `CS_HIGH`, `LSB_FIRST` y `3WIRE` no | **Solo el que tiene el IP**: el driver solo declara `CS_HIGH`, así que `spi_set_mode` con CPOL o CPHA da `-EINVAL`. CPOL y CPHA se fijan al sintetizar el IP en la FPGA |
+| Velocidad | Divisor par del reloj del controlador (`spi_m_clk`): `div = (reloj / hz + 1) & ~1`, `SCLK = reloj / div`. El divisor mínimo es 2: la SCLK máxima real es `reloj / 2` | **Se ignora**: el driver no tiene `setup_transfer`. SCLK es la que tiene el IP (20 MHz según la sección 1 de `ideas.md`). `RD_MAX_SPEED_HZ` muestra el device tree, no el reloj real |
+| Bits por palabra | 8 o 16 | 1 a 16 en el driver, pero el ancho real del IP es fijo |
+| Chip select | Lo maneja el hardware mientras la FIFO tiene datos (o un GPIO durante todo el mensaje, si el device tree tiene `cs-gpios`) | El driver fuerza SS_n (bit `SSO`) durante todo el mensaje |
+| Timeout | Sí: `-ETIMEDOUT` | **No**: con interrupción espera para siempre; sin interrupción, sondea para siempre |
+
+Consecuencias para el que usa la librería y para el device tree:
+
+- **DesignWare, la velocidad puede salir más alta que la pedida.** Con el
+  divisor redondeado a par, si `reloj / hz` es par y no exacto, el divisor
+  queda abajo. Ejemplo con un reloj de 200 MHz: un `spi-max-frequency` de
+  19 MHz da `div = 10` y sale 20 MHz. Para no pasar el máximo de un chip, el
+  device tree tiene que pedir exactamente `reloj / (2k)`. `spi_check`
+  muestra el reloj si `debugfs` está montado.
+- **DesignWare, velocidades muy bajas salen mal**: el divisor es de 16 bits y
+  en 4.1 se trunca sin aviso. No bajar de `reloj / 65534` (unos 3 kHz con
+  200 MHz).
+- **DesignWare, CS en transferencias largas**: el CS nativo baja mientras hay
+  datos en la FIFO. La FIFO del Cyclone V es de 256 palabras según el
+  manual; una transferencia más larga depende de que la interrupción
+  rellene a tiempo, y si no llega, CS puede subir en el medio. Hasta
+  medirlo, tramas de hasta 256 bytes.
+- **Altera, el modo no se puede cambiar desde Linux.** El driver de un chip
+  en `spidev2.0` igual llama a `spi_set_mode` con el modo que necesita: si
+  coincide con lo que informa el nodo (0), da `0` sin escribir; si no,
+  `-EINVAL`, que es la respuesta correcta.
+- **Altera, el ancho del IP tiene que ser 8 bits** para que una palabra sea
+  un byte. Si fuera de 16, cada byte saldría como una palabra de 16 bits.
+- **Altera, una transferencia puede colgarse sin vuelta atrás** si el IP no
+  responde (FPGA sin configurar, bridge apagado): el proceso queda en estado
+  `D`, no se puede matar, y un acceso a la FPGA sin componente puede colgar el
+  bus del SoC. Antes de transferir en `spidev2.0`, la FPGA tiene que estar
+  cargada.
+- Los dos mandan ceros con `tx` en `NULL`.
+
+### Qué quedó afuera
+
+Se agrega cuando un chip o una herramienta lo pida; un transporte solo crece,
+así que agregar no rompe a nadie:
+
+- **Velocidad por handle** (`spi_set_speed`): ver «Velocidad». Si un chip
+  necesita ir más lento que lo que fija el device tree para su chip select,
+  se agrega.
+- **Leer la configuración** (`spi_get_mode` o similar): ningún driver de chip
+  la necesita, porque fija el modo que pide. `spi_check` la lee con sus
+  propios `ioctl` (`SPI_IOC_RD_*`) sobre un descriptor aparte, y así comprueba
+  desde afuera lo que hizo la librería. Si `board_debug` la quiere mostrar,
+  se agrega.
+- **Varias tramas en un `ioctl`** (`SPI_IOC_MESSAGE(n)` con `cs_change`): el
+  ADS7953 en modo auto lee 16 canales con 16 `spi_xfer`. Si el costo de un
+  `ioctl` por trama resultara importante, se agrega una función para N
+  tramas.
+- **Palabras de 16 bits**: solo si la placa muestra que hacen falta.
+- **Tap y corte**: `i2c` los tiene porque la especificación los pide para ese
+  bus. En `spi` se agregan si una herramienta los pide.
+
+### Restricciones del header
+
+- Compila solo con `-std=gnu90 -pedantic -Werror`, y como C++ (`extern "C"`).
+  `build.sh` lo comprueba en cada build.
+- Sin `enum`, sin macros con argumentos, sin campos de bits, sin structs
+  públicos que declare el que llama, sin `typedef` de structs. No define
+  `SPI_MODE_0` y compañía: chocarían con `linux/spi/spidev.h`. Los modos son
+  los números 0 a 3.
+- Guard `DRIVERS_SPI_H`. Versión en `SPI_VERSION_MAJOR`, `_MINOR`, `_PATCH`.
+- Compatible con cgo: tipos simples (`unsigned`, `size_t`, `uint8_t`),
+  handle opaco como puntero, sin macros que haya que llamar. El handle lo
+  reserva la librería (`spi_open`), no Go.
+
+## Prueba en la placa: `spi_check`
+
+**Sin opciones no emite ninguna trama y no escribe ningún modo.** No sabemos
+qué chip hay en cada nodo, y una trama SPI siempre escribe algo en MOSI.
+Qué hace sin opciones:
+
+1. Informa `bufsiz` de `spidev` y, si `debugfs` está montado, el reloj de los
+   DesignWare (`spi_m_clk`).
+2. Sin hardware: errores de `spi_open` (ruta que no existe, `/dev/null`, un
+   directorio, un archivo común en `/tmp`) y `-EINVAL` con handle `NULL`.
+3. Por cada nodo (`/dev/spidev0.0`, `1.0`, `2.0`): lo abre (ausente se
+   informa y no es falla), muestra el driver del controlador y la
+   configuración que tiene el kernel: modo con sus flags, orden de bits,
+   bits por palabra y velocidad máxima. La compara con la sección 1 de
+   `ideas.md` (solo informa).
+4. Prueba lo que no emite tramas:
+   - argumentos inválidos de `spi_xfer` y `spi_set_mode`, con salidas
+     centinela que no cambian;
+   - un error del kernel sin trama: `spi_xfer` con un `tx` que el kernel no
+     puede leer (una página sin permisos). En 4.1, `spidev` copia `tx` antes
+     de empezar la transferencia, así que da `-EFAULT` sin tocar el bus. Se
+     comprueba que el código llega sin cambios y que `rx` no cambia;
+   - `spi_set_mode` con el modo que ya tiene el nodo (la librería no escribe
+     nada) y el nodo queda igual, leído desde afuera. Si no se pudo leer el
+     modo, esta prueba se saltea: nunca se usa un modo por defecto;
+   - la segunda apertura del mismo nodo da `-EBUSY` (`flock`);
+   - `lock`/`unlock` recursivo, `unlock` sin lock y desde otro hilo
+     (`-EPERM`), `close` con el handle tomado (`-EBUSY`, sin cerrar);
+   - 4 hilos haciendo 1000 secciones bajo `spi_lock`: nunca dos adentro a
+     la vez.
+
+Con `-m` (sin tramas): en cada nodo cambia CPHA, lo lee de vuelta, cierra,
+mira si el cambio persiste, y restaura el modo original. En los DesignWare
+mide que el modo es estado del nodo y que los demás flags quedan; en el
+Altera tiene que dar `-EINVAL` y dejar el modo igual. Mientras el modo está
+cambiado quedan bloqueadas las señales de terminal y `SIGPIPE`, para que un
+Ctrl-C o un `| tee` que se corta no dejen el nodo en otro modo.
+`spi_setup()` en 4.1 no escribe registros del DesignWare (el modo se aplica
+recién en la próxima transferencia; con `cs-gpios` lleva el GPIO a
+inactivo) y en el Altera falla antes de tocar nada.
+
+### Transferencias con `-x`: escriben en el chip
+
+**`-x` emite tramas.** Lo que se manda por MOSI lo interpreta el chip que esté
+en ese chip select: hay que saber qué hay conectado y qué hace cada byte.
+En un chip desconocido, una trama puede escribir un registro, una EEPROM o
+una salida. Pedir permiso antes, igual que con cualquier escritura.
+
+```sh
+./spi_check -n /dev/spidev2.0 -x /dev/spidev2.0 -M 0 -w 1280 -w 1180 -w 1280 -w 1280
+```
+
+- `-x nodo`: el nodo al que van las tramas. Se prueba además como los demás.
+- `-M modo`: **obligatorio**. Modo para las tramas, con `spi_set_mode`; se
+  restaura al terminar. Sin un modo explícito la trama saldría con el que
+  tenga el nodo, y el chip leería cualquier cosa. Si el kernel lo rechaza,
+  no se manda ninguna trama.
+- `-w hex`: una trama full duplex. Dígitos de a pares; se ignoran espacios,
+  `:`, `,`, `.` y `-` (`-w 1280`, `-w 12:80`).
+- `-W hex`: una trama solo de escritura (`rx` en `NULL`).
+- `-r n`: una trama solo de lectura de `n` bytes (`tx` en `NULL`: manda
+  ceros).
+- Cada `-w`, `-W` o `-r` es un `spi_xfer`, con su propio CS, en el orden
+  dado, a la velocidad del nodo. Hasta 32 tramas de hasta 4096 bytes.
+- Los números (`-M`, `-r`) son decimales sin signo ni espacios.
+
+Por cada trama muestra lo que salió, lo que llegó (`rx (not checked)`), el
+resultado y el tiempo. **El programa no valida la respuesta**: con MISO al
+aire también da `0`. Lo que llegó lo interpreta la persona, con el
+datasheet del chip.
+
+El ejemplo de arriba es para un **ADS7953**. Cada trama es "modo manual,
+siguiente canal, sin tocar rango ni GPIO": DI15-12 = `0001`, DI11 = 0,
+DI10-7 = canal. `0x1280` pide el canal 5 y `0x1180` el canal 3. Escribe el
+registro de control de modo del ADC, nada más. El dato del canal pedido en
+una trama sale dos tramas después, así que en la **tercera respuesta** los 4
+bits altos tienen que valer `5` (`0x5...`) y en la **cuarta**, `3`
+(`0x3...`), salvo que alguien haya programado antes DI04 = 1 (entonces
+salen los GPIO). Dos canales distintos en el orden esperado confirman el
+modo, el CS durante los 16 bits y el orden de los bytes; con MISO flotando
+o una trama partida no salen así.
+
+### Opciones
+
+| Opción | Efecto |
+|---|---|
+| `-n nodo` | Solo ese nodo. Se puede repetir. Por defecto los tres |
+| `-m` | Cambia CPHA de cada nodo y lo restaura. Ninguna trama |
+| `-x nodo` | Manda a ese nodo las tramas de `-w`, `-W` y `-r`. **Escribe en el chip** |
+| `-M modo` | Modo 0 a 3 para esas tramas; obligatorio con `-x`; se restaura |
+| `-w hex`, `-W hex`, `-r n` | Una trama full duplex, solo escritura o solo lectura |
+
+### Compilar
+
+```bash
+docker/run.sh ./build.sh armv7 bus/spi
+```
+
+Deja en `out/armv7/bin/` `spi_check` (dinámico), `spi_check_static` y sus
+sumas MD5 y SHA-256.
+
+### Correr
+
+Con el firmware detenido, y solo con permiso. Hace falta root (o permiso
+sobre `/dev/spidev*`). Para ver el reloj de los DesignWare, `debugfs` montado
+(`mount -t debugfs none /sys/kernel/debug`; si no está, solo falta ese dato).
+
+1. Antes de empezar, que no haya procesos colgados sobre `spidev`:
+
+   ```sh
+   ps | grep ' D '
+   ```
+
+   Un proceso en estado `D` que usó un `spidev` tiene tomado el lock del
+   nodo en el kernel. Ese lock no se interrumpe: hasta el `ioctl` de lectura
+   de modo de `spi_open` quedaría esperando para siempre. Si hay uno, o si
+   `spi_check` se cuelga al abrir un nodo, hay que reiniciar la placa.
+2. Copiar `spi_check` y `spi_check_static` a `/tmp` de la placa. No a la SD.
+3. En la placa:
+
+   ```sh
+   cd /tmp
+   chmod +x spi_check spi_check_static
+   md5sum spi_check spi_check_static
+   ```
+
+   La salida tiene que coincidir con las sumas de `out/armv7/bin/`. Usar el
+   dinámico si `toolchain_check` dinámico pasó; si no, `spi_check_static`.
+4. Sin tramas: primero sin opciones, después con `-m`.
+
+   ```sh
+   ./spi_check    > spi_0.txt 2>&1; echo "exit=$?" >> spi_0.txt
+   ./spi_check -m > spi_m.txt 2>&1; echo "exit=$?" >> spi_m.txt
+   ```
+
+5. Solo si se sabe qué chip hay y con permiso: tramas con `-x`, un nodo por
+   vez. **En `spidev2.0`, la FPGA tiene que estar cargada antes de
+   cualquier `-x`.**
+
+   ```sh
+   ./spi_check -n /dev/spidev2.0 -x /dev/spidev2.0 -M 0 -w 1280 -w 1180 -w 1280 -w 1280 > spi_x2.txt 2>&1; echo "exit=$?" >> spi_x2.txt
+   ```
+
+   Si se cuelga, no va a responder a Ctrl-C (ver «Altera» arriba): anotarlo
+   y reiniciar la placa.
+6. Traer de vuelta los `spi_*.txt`.
+
+### Cómo leer el resultado
+
+| Qué se ve | Qué significa |
+|---|---|
+| `RESULT: PASS` y `exit=0` | La librería se comportó como dice este documento en todo lo que se pudo probar. Con `-x`, **no** dice nada de lo que respondió el chip |
+| `Node ... absent (-ENOENT (2))` | No existe ese nodo. No es falla |
+| `open ... FAIL` con `-EACCES` | Falta permiso: correrlo como root |
+| `open ... FAIL` con `-ENOTTY` | El nodo existe pero no es `spidev` |
+| `open ... FAIL` con `-EBUSY` | Otro programa con esta librería tiene el nodo abierto (¿el firmware?) |
+| `spidev bufsiz` | Si no es 4096, anotarlo: cambia el largo máximo real |
+| `spi_m_clk ...` | Reloj de los DesignWare, para calcular qué velocidades salen (la máxima es la mitad). `unknown`: `debugfs` sin montar |
+| `controller driver` | `dw_spi_mmio` (DesignWare) o `spi_altera`. Otro nombre: anotarlo |
+| `mode 0x.. ... SPI mode N, flags: ...` | El modo del nodo y sus flags. `CS_HIGH` u otro flag cambia cómo se usa el chip select |
+| `max speed` | La velocidad a la que salen todas las tramas de la librería |
+| `compared with ideas.md ... DIFFERENT` | El nodo no tiene el modo o la velocidad que dice la sección 1. No es falla, pero hay que actualizar uno de los dos |
+| `bits per word: 0` | Normal: el kernel usa 8. Otro valor no afecta a la librería, que fija 8 por transferencia |
+| `spi_xfer with an unreadable tx: -EFAULT (14)` | El error del kernel llega sin cambios y sin trama. Otro código es el dato a mirar |
+| `spi_set_mode to the current mode: ... skipped` | No se pudo leer el modo: la prueba no escribió nada. Anotar el código |
+| `threads: ... in N ms` | Tiempo del lock con 4 hilos; solo informa |
+| `-m`: `spi_set_mode(N): 0` y `persists` | DesignWare: el modo es estado del nodo y queda al cerrar, como dice este documento |
+| `-m`: `spi_set_mode(N): -EINVAL (22)` | Esperado en el Altera: el IP tiene el modo fijo |
+| `mode restored ... FAIL` (con `-m` o con `-x`) | **El nodo quedó en otro modo.** Anotar el `mode now` de la salida y avisar antes de usar ese nodo |
+| `-x`: `frame N ...: 0 in T us`, `tx ...`, `rx (not checked) ...` | Lo que se mandó, lo que llegó y cuánto tardó el `ioctl`. El `0` solo dice que el kernel hizo la transferencia; si `rx` es correcto lo decide la persona (en el ejemplo del ADS7953: `5` y `3` en el nibble alto de la tercera y la cuarta) |
+| `-x`: un `frame` con error | El código del kernel, sin cambios; las demás tramas no se mandan |
+| Algún `FAIL` en las pruebas | La librería no cumple lo que promete: traer la salida completa |
+| `RESULT: FAIL (bad options)` | Opciones mal escritas (también `-x` sin `-M`); la salida muestra el uso |
+
+## Riesgos y qué medir en la placa
+
+Todo esto sale de leer el fuente de 4.1, no de medir. Lo que conviene medir
+con un analizador lógico la primera vez que se use un chip:
+
+- **CS entre bytes en el DesignWare con modo 0.** Algunos SSI de Synopsys
+  suben `ss_n` entre palabras cuando CPHA es 0. Si pasa, una trama de 16 bits
+  hecha con dos palabras de 8 se rompe en dos, y el ADS7953 (modo 0) no
+  funcionaría en `spidev0.0` ni `spidev1.0` sin palabras de 16. El ejemplo
+  del ADS7953 con `-x` lo detecta: los nibbles altos no darían `5` y `3`.
+- **Ancho del IP de Altera** (8 bits o más) y su modo real: el ejemplo del
+  ADS7953 en `spidev2.0` lo confirma de la misma forma.
+- **Velocidad real del DesignWare** contra `spi-max-frequency` (regla del
+  divisor par).
+- **CS en transferencias de más de 256 bytes** en el DesignWare.
+- **Tiempo de un `spi_xfer` de 2 bytes** en cada controlador (`-x` lo
+  muestra): define si hace falta una función para varias tramas.
