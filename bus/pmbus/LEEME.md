@@ -153,9 +153,10 @@ también es una transacción mal formada. **El que llama tiene que pasar el
 leer de más; `pmbus_check -m` también.
 
 Leer `MFR_FAULT_LOG` (255 bytes) a 100 kHz tarda unos 23 ms, cerca del timeout
-de SMBus del LTC2975 (25 a 35 ms). El datasheet recomienda
-`Mfr_config_all_longer_pmbus_timeout`: eso es configuración del chip, de la
-librería del dispositivo.
+corto de SMBus del LTC2975 (25 ms típico, 35 ms máximo). El datasheet
+recomienda el timeout largo (`Mfr_config_all_longer_pmbus_timeout`, 200 a
+280 ms), que es el valor de fábrica: cuál tiene cada chip depende de su
+EEPROM, y es configuración del chip, de la librería del dispositivo.
 
 ### `pmbus_poll_byte`
 
@@ -186,8 +187,8 @@ Lee `cmd` hasta que `(byte & mask) == value`:
   recursivo, así que el que llama elige:
 
 ```c
-/* Comando de RAM (menos de 2 ms): nadie se mete entre la escritura y la
- * espera. */
+/* Comando de RAM (típico: menos de 500 µs; el datasheet no da máximo): nadie
+ * se mete entre la escritura y la espera. */
 i2c_lock(bus);
 r = pmbus_write_word(bus, a, PMBUS_PEC, ch, 0x38, gain);   /* IOUT_CAL_GAIN */
 if (!r)

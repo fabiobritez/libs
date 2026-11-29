@@ -129,19 +129,21 @@ Dispositivos:
 ## 5. Trampas del hardware
 
 - NACK: el `errno` depende del adaptador. DesignWare da `-EREMOTEIO` y OpenCores probablemente `-EIO`. Está sin medir: no asumas un solo código.
-- Bus trabado: un chip I2C puro (Si5351, SX1509B, EEPROM) que queda tirando SDA a 0 no se recupera solo. Un chip SMBus suelta el bus a los 25 a 35 ms. El timeout del adaptador es de alrededor de 1 s, así que escanear un bus trabado tarda unos 112 s.
-- Escaneo: usar lecturas de un byte, como `i2cdetect -r`, y no quick command.
+- Bus trabado: un chip I2C puro (Si5351, SX1509B, EEPROM) que queda tirando SDA a 0 no se recupera solo. Un chip SMBus suelta el bus solo al vencer su timeout: 25 a 35 ms en general, y 200 a 280 ms en un LTC2975 con el timeout largo, que es su valor de fábrica. El timeout del adaptador es de alrededor de 1 s, así que escanear un bus trabado tarda unos 112 s.
+- Escaneo: usar lecturas de un byte, como `i2cdetect -r`, y no quick command. Excepción: en una dirección donde puede haber un LTC2975 (`0x5C` a `0x64` con la base de fábrica), una lectura de un byte suelta es un comando mal formado: el chip marca `STATUS_CML` y baja `ALERTB`. Ahí se lee un registro sin efectos (`MFR_COMMON`). Tampoco se lee `0x0C`, la dirección de alerta de SMBus.
 - Chips detrás de un traductor de nivel con enable: si el enable está bajo, el chip no responde aunque tenga alimentación. Distinguir "ausente" de "bloqueado" es tarea de la aplicación, que conoce el enable: la librería solo informa el NACK.
 - Varios chips en la misma dirección: en una placa hay tres AD5593R en `0x10`, separados por un pin `A0` que maneja la FPGA. La aplicación selecciona el chip y habla con él bajo `i2c_lock` (sección 3).
-- LTC2975 (leer el datasheet completo; tiene unos 130 comandos):
+- LTC2975 (tiene 130 comandos; la tabla completa, con la página del datasheet de cada dato, está en `device/ltc297x/REGISTROS.md`):
   - Responde también en la dirección global `0x5B`.
-  - `MFR_SPECIAL_ID & 0xFFF0` vale `0x0220` en el LTC2975 y `0x0310` en el LTC2972.
+  - `MFR_SPECIAL_ID` vale `0x0226` según el datasheet, que no dice qué bits identifican al chip. La máscara `0xFFF0` (`0x0220` en el LTC2975, `0x0310` en el LTC2972) es la que usa el driver de Linux.
   - `VOUT_MODE` es fijo: L16 con exponente −13.
-  - Si el bit `pec_en` de `MFR_CONFIG_ALL` está en 1, el chip ignora las escrituras sin PEC. El driver usa PEC siempre: así no depende de ese bit, e `init` no tiene que leerlo. Confirmar en el datasheet que el chip acepta PEC con `pec_en` en 0.
-  - Mientras está ocupado da NACK a todo menos `MFR_COMMON`. Esperar el bit "not busy" antes de cada escritura. Después de un comando lento, esperar de nuevo: con el bus tomado en los comandos de RAM (menos de 2 ms), y con el bus libre en los de EEPROM (`STORE_USER_ALL` hasta 4,1 s).
+  - El chip acepta PEC con el bit `pec_en` de `MFR_CONFIG_ALL` en 0 ("PEC is accepted but not required"). El driver usa PEC siempre: así no depende de ese bit, e `init` no tiene que leerlo. Qué hace el chip con una escritura sin PEC cuando `pec_en` está en 1 no figura en el datasheet: medirlo en la placa.
+  - Mientras está ocupado da NACK al byte de comando de todo menos `MFR_COMMON`, y además deja marcada una falla BUSY y baja `ALERTB`. Esperar el bit "not busy" antes de cada escritura, y después de un comando lento esperar de nuevo: con el bus tomado en los comandos de RAM, y con el bus libre en los de EEPROM.
+  - Tiempos de ocupado: solo `STORE_USER_ALL` tiene un máximo (4,1 s). Los comandos de RAM tienen valores típicos (menos de 500 µs), sin máximo: el tiempo de espera lo elige el driver con margen.
+  - El chip se pone ocupado por su cuenta unos 20 ms cuando guarda un fault log (al apagarse un canal por falla). Mirar `MFR_COMMON` antes no alcanza: ante un NACK, el driver vuelve a leer `MFR_COMMON` antes de dar el chip por ausente.
   - `CLEAR_FAULTS`, un reset y el encendido de un canal borran `MFR_*_PEAK` y `MFR_*_MIN`. Si se quiere historia de picos, el driver la guarda en la instancia.
   - El datasheet dice que `MFR_VOUT_PEAK` vuelve a "0xF800 (0.0)", pero en L16 eso es 7,75 V. Medirlo en la placa.
-  - Leer `MFR_FAULT_LOG` (255 bytes) puede pasar el timeout de SMBus.
+  - Timeout de SMBus: 25 ms típico y 35 ms máximo, o 200 y 280 ms con el timeout largo, que es el valor de fábrica de `MFR_CONFIG_ALL`. Leer `MFR_FAULT_LOG` (255 bytes) puede pasar el corto.
 - El firmware viejo usaba pausas fijas (`usleep(200)` y `usleep(1000)`) después de escribir las ganancias de calibración. Reemplazarlas por la espera de `MFR_COMMON`.
 - Errores de la librería vieja que no hay que repetir:
   - usar un handle que no abrió;
