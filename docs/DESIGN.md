@@ -43,7 +43,9 @@ docker/run.sh ./build.sh <target> <lib>
 
 - `<target>` es `x86_64` o `armv7`. `<lib>` es la ruta de la librería
   (`bus/i2c`).
-- El script compila primero las dependencias de `DEPENDS`, en orden.
+- El script compila primero las dependencias de `DEPENDS`. Ese archivo lista
+  todas las dependencias, también las indirectas, en orden de link: para
+  `device/ltc297x` es `bus/pmbus` y después `bus/i2c`.
 - La salida va a `out/<target>/`: `include/`, `lib/lib<lib>.a` y `bin/`.
 - En los dos targets comprueba que `VERSION` coincida con las macros del
   header y compila el header público solo, con `-std=gnu90 -pedantic`.
@@ -73,6 +75,24 @@ igual:
 
 Un transporte no tiene structs públicos que declare el que llama, ni `enum`,
 ni macros con argumentos.
+
+Reglas que salieron de la primera revisión y valen para los tres:
+
+- **Cerrar es como `close(2)` o `free`.** El que llama a `<lib>_close`
+  garantiza que ningún otro hilo usa el handle, ni durante ni después. El
+  `-EBUSY` que puede devolver es una ayuda para encontrar errores de uso, no
+  una protección: sin un contador de referencias no hay forma de darla.
+- **`<lib>_unlock` es el `unlock` del mutex recursivo**, sin contador propio.
+  Soltar un handle que el hilo no tiene da `-EPERM`.
+- **Un bus se abre una sola vez.** `i2c_open` y `spi_open` toman un `flock`
+  exclusivo sobre el nodo, y una segunda apertura da `-EBUSY`, también desde
+  otro proceso que use estas librerías. Dos handles serían dos mutex para un
+  mismo bus. `mmio` no lo hace: varias ventanas sobre `/dev/mem` son el uso
+  normal.
+- **Un handle no se usa en el hijo después de `fork`.**
+- **Lo que nadie pidió, no entra.** Un transporte solo crece, así que sacar
+  es imposible y agregar es gratis. El tap y el corte están solo en `i2c`,
+  que es donde la especificación los pide.
 
 ## Programas de placa
 
