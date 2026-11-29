@@ -36,7 +36,9 @@ La guía completa, con el orden y los comandos, está en
 - **`errno` de NACK** en DesignWare y en OpenCores (`SUMMARY ... nack_errno=`
   de `i2c_check`): decide si `i2c` ofrece una función "fue NACK".
 - **Block read de `1 + max`**: si leer de más enciende `STATUS_CML` en el
-  LTC2975, hay que revisar esa decisión de la sección 3 de `ideas.md`.
+  LTC2975, hay que revisar esa decisión de la sección 3 de `ideas.md`. Se
+  mide con `i2c_check -b 0 -o` (campo `block_overread=`), que no está en la
+  corrida normal porque puede dejar marcada la falla: se corre con acuerdo.
 - **Dirección del LTC2975 C**: `0x62` o `0x5E`.
 - **Chip select del DesignWare en modo 0**: si sube entre bytes, `spi`
   necesita palabras de 16 bits para el ADS7953.
