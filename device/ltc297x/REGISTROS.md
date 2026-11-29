@@ -1,7 +1,8 @@
 # LTC2975 (y LTC2972): tabla de registros
 
 Tabla de comandos PMBus del LTC2975 sacada del datasheet, como paso previo al
-driver `ltc297x`. No es código: es la referencia contra la que se escribe y se
+driver `ltc297x`. Las secciones 1 a 10 son **del LTC2975**; las diferencias
+del LTC2972 están todas en la sección 11. No es código: es la referencia contra la que se escribe y se
 revisa el driver.
 
 ## Fuentes y convenciones
@@ -16,8 +17,12 @@ revisa el driver.
   coinciden con el número impreso al pie. En la tabla de comandos, la columna
   `Ref` dice `resumen/detalle`: la página de la tabla resumen (p25 a p30) y la
   página de la descripción detallada (la columna `REF PAGE` del datasheet).
-- **LTC2972**: ver la sección 11. Se consiguió solo una parte del datasheet, y
-  de una copia de terceros; cada dato dice de dónde sale.
+- **LTC2972**: datasheet oficial Rev. C (04/21), `~/Documents/datasheets/ltc2972.pdf`
+  (112 páginas), y `~/Documents/datasheets/output/ltc2972/ltc2972.llm.md`. Sus
+  páginas se citan como `p72-NN`. Ver la sección 11.
+- La conversión `ltc2975.llm.md` se regeneró el 2026-11-29 (después de la
+  primera versión de este documento): los números de línea cambiaron, pero las
+  referencias de este archivo son a páginas del PDF y no se ven afectadas.
 - Lo que no está en el datasheet se marca **"no especificado"**. No se completó
   nada con lo que "suelen" hacer los chips PMBus.
 - Los valores por defecto son los que el chip trae de fábrica (lo que dice el
@@ -94,7 +99,8 @@ H = a V_DD33, NC = al aire, L = a GND.
   `master`). El historial de revisiones del datasheet (Rev. A, p107) dice
   "Updated MFR_SPECIAL_ID value": el valor cambió alguna vez, lo que sugiere
   que el nibble bajo es una revisión del silicio. Es una deducción, no un
-  dato. Ver pregunta P5.
+  dato. Ver pregunta P5. El LTC2972 devuelve `0x0310` (p72-88), así que la
+  máscara `0xFFF0` distingue los dos chips (sección 11.1).
 - Otros datos de identidad que se pueden comparar: `CAPABILITY` = `0xB0`
   (fijo, p83), `PMBUS_REVISION` = `0x11` (fijo, p84), `VOUT_MODE` = `0x13`
   (fijo, p52; pero es paginado, ver abajo).
@@ -1010,7 +1016,8 @@ Resistencia de la EEPROM: 10 000 ciclos mínimo (0 °C < T_J < 85 °C), retenci�
 status registers, and paged status registers selected by the current PAGE
 setting", y libera la contribución del chip a `ALERTB`. No reenciende un canal
 apagado por falla. Si la falla sigue, el bit vuelve. Tarda hasta 500 µs en
-aplicarse (p22). Acepta `PAGE` = `0xFF`.
+aplicarse (p22). Acepta `PAGE` = `0xFF`. En el **LTC2972** además borra
+`MFR_FIRST_FAULT` y su `FirstFaultTime` (p72-74; sección 11).
 
 **Qué borra los picos y mínimos** (p72–p75). El texto distingue dos grupos:
 
@@ -1049,6 +1056,7 @@ aplicarse (p22). Acepta `PAGE` = `0xFF`.
 | `MFR_FAULT_LOG_CLEAR` | El fault log en EEPROM; habilita de nuevo la transferencia |
 | Off→on de un canal por CONTROL u `OPERATION` | Fallas trabadas de ese canal, contador de reintentos, bits pegajosos de `STATUS_MFR_SPECIFIC` ("commanded on by the user") |
 | Flanco de VIN_ON con `vin_on_clr_faults_en` = 1 | Todas las fallas trabadas |
+| Solo LTC2972: `CLEAR_FAULTS` u off→on de un canal | `MFR_FIRST_FAULT` y `FirstFaultTime` (p72-74); bits pegajosos de `MFR_STATUS_2` |
 
 ### 6.4 Lecturas con efecto
 
@@ -1311,7 +1319,7 @@ Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
 | `MFR_EE_UNLOCK`/`ERASE`/`DATA` | Máquina de estados con secuencias; un paso equivocado traba el chip. No deberían estar en `write_reg` |
 | `MFR_COMMAND_PLUS`, `MFR_DATA_PLUS0/1` | Acceso indirecto con estado (puntero por host); `MFR_DATA_PLUS` cambia de tamaño y de formato según el puntero |
 | `MFR_STATUS_PLUS0/1` (`0x2C`/`0x2D`) | No tienen código propio: solo por peek |
-| Formatos propios | `MFR_READ_IOUT` (×2,5 mA, con signo: ¿se devuelve en A o en mA?), `MFR_IOUT_SENSE_VOLTAGE` (×0,025·2^−13 V), `MFR_TEMP_1_GAIN` (×2^−14, sin unidad), `*_CAL_GAIN_TC` (entero con signo). El descriptor no tiene un campo de escala; o se agrega `scale` o `decode` tiene un `switch` por código |
+| Formatos propios | `MFR_READ_IOUT` (×2,5 mA, con signo: ¿se devuelve en A o en mA?), `MFR_IOUT_SENSE_VOLTAGE` (×0,025·2^−13 V en el LTC2975; en el LTC2972 ×0,025 o ×0,75 ·2^−13 V según `imon_sel` del canal, p72-78: `decode` necesita leer otro registro), `MFR_TEMP_1_GAIN` (×2^−14, sin unidad), `*_CAL_GAIN_TC` (entero con signo). El descriptor no tiene un campo de escala; o se agrega `scale` o `decode` tiene un `switch` por código |
 | `MFR_DAC` | Es un código de 10 bits, no un valor físico; ¿`read_value` devuelve el código? |
 | Picos y mínimos | Valores especiales `0x7C00`/`0x7BFF` ("sin muestras") y el caso `0xF800` de `MFR_VOUT_PEAK`: `decode` devolvería ±3,3·10^7 o 7,75 V. Falta una forma de decir "no hay dato" |
 | `MFR_CONFIG2/3`, `MFR_PWRGD_EN`, `MFR_FAULTBn_RESPONSE`, `MFR_PAGE_FF_MASK` | No paginados pero con un bit por canal: `pages` = 0 no lo refleja; la capa funcional tiene que conocerlo |
@@ -1319,7 +1327,7 @@ Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
 | `STATUS_WORD` | Su byte bajo es `STATUS_BYTE`: dos descriptores para el mismo dato |
 | `MFR_VOUT_DISCHARGE_THRESHOLD`, `MFR_IOUT_CAL_GAIN_TAU_INV` | L11 sin unidad (coeficientes) |
 | Comandos con límite interno (`TON_*`, `*_CAL_GAIN`...) | El valor leído no es el que usa el chip; el descriptor no lo puede expresar |
-| Diferencias LTC2975/LTC2972 | La tabla depende del chip (ver sección 11): dos tablas, elegidas por `MFR_SPECIAL_ID` en `init` |
+| Diferencias LTC2975/LTC2972 | Una sola tabla con diferencias por modelo (sección 11.7). Propuesta: un campo `models` en el descriptor, máscara de bits (`LTC297X_M2975 0x1`, `LTC297X_M2972 0x2`), y una entrada por código **y** modelo cuando el comando cambia (`0xB5`, y los registros de bits cuyo significado cambia, como `0xD0`, `0xD1`, `0xD9`, `0xDA`, `0xE5`). `reg_find` y `reg_at` filtran por el modelo que `init` guardó en la instancia. La máscara de páginas (`pages`) también es por entrada (`0x0F` o `0x03`) |
 
 ---
 
@@ -1379,12 +1387,64 @@ Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
   Sin efecto en el LTC2975.
 - **D16.** Tabla 6 (p78): "Fault_log [Position_last-170] 237". Del byte 79 al
   237 hay 159 bytes, así que el último es `Position_last-158` (sección 7).
+- **D3 bis.** El datasheet del LTC2972 (p72-34) define los dos bits de
+  `MFR_STATUS_PLUS` sin ambigüedad: b1 `poke_failed`, b0 `block_peek_failed`.
+  Es probable que el LTC2975 sea igual (comparten el texto de Command Plus),
+  pero es una deducción: el datasheet del LTC2975 no lo dice.
+
+#### Discrepancias dentro del datasheet del LTC2972 (Rev. C)
+
+Todas confirmadas en el PDF.
+
+- **D72-1.** `ON_OFF_CONFIG` por defecto: `0x1E` en la tabla resumen (p72-25),
+  `0x12` en la tabla de la sección (p72-36). Con `0x12` (`controlled_on` = 1,
+  `use_pmbus` = 0, `use_control` = 0) el canal "never powers up" (p72-38):
+  probablemente es una errata.
+- **D72-2.** `IOUT_OC_WARN_LIMIT`: columna EEPROM vacía en las dos tablas
+  (p72-26, p72-54); en el LTC2975 es Y. No especificado si se guarda.
+- **D72-3.** `READ_IIN`, `READ_PIN`, `MFR_IIN_PEAK/MIN`, `MFR_PIN_PEAK/MIN`:
+  paginado N en la tabla resumen (p72-27, p72-28), Y en la tabla de telemetría
+  (p72-75). Argumentos para N: el LTC2975 tuvo la misma corrección en su
+  Rev. A ("Updated READ_IIN, READ_PIN PAGED entries", p107) y quedó en N; el
+  reset de `MFR_IIN_PEAK` es "when a CLEAR_FAULTS command to any page is
+  executed" (p72-76); el fault log guarda un solo `Read_iin` (tabla 7, p72-82),
+  y hay una sola entrada de corriente (I_IN_SNSP/M). Vía segura: ver P14.
+- **D72-4.** `MFR_FIRST_FAULT`: `0xB5` en la tabla resumen (p72-27), `0xB6` en
+  la tabla de la sección (p72-68), que es el código de `MFR_INFO` (las dos
+  tablas lo ponen ahí, p72-27 y p72-88): `0xB6` pisaría un comando existente.
+  Se toma `0xB5`.
+- **D72-5.** `MFR_SPECIAL_LOT`: `0xC2` en el resumen (p72-28), `0xE8` en la
+  tabla de identificación (p72-88), que es el código de `MFR_IIN_CAL_GAIN`
+  (p72-29, p72-49): `0xE8` pisaría un comando existente. Se toma `0xC2`.
+- **D72-6.** `MFR_DAC`: paginado Y en el resumen (p72-29), N en la tabla de la
+  sección (p72-52). Tiene que ser paginado: hay un DAC por canal (el diagrama
+  de bloques lo repite para PAGE 0 y PAGE 1, p72-18) y su uso depende de
+  `MFR_CONFIG_LTC2972` b[5:4], que es paginado (p72-53). Se toma Y.
+- **D72-7.** `MFR_RETRY_COUNT`: `0x07` en el resumen (p72-30), `0x00` (y
+  "REF PAGE 52") en la tabla de la sección (p72-63). Es el conflicto más
+  débil: no hay un argumento fuerte para ninguno de los dos. Se toma `0x07`
+  del resumen, pero el driver no debería suponerlo: leerlo del chip.
+- **D72-8.** `MFR_COMMAND_PLUS`: "Allowed values are 0 through 3" para la
+  página (p72-34), en un chip de 2 páginas.
+- **D72-9.** `MFR_CONFIG_LTC2972` b3 "Reserved. Always set to 1" (p72-39), pero
+  el defecto es `0x0080` (b3 = 0).
+- **D72-10.** `STATUS_MFR_SPECIFIC` b1 habla de fallas de "V_OUT or I_OUT"
+  (p72-72) y `MFR_STATUS_2` b1 se llama `vinen_drive` pero describe AUXFAULTB
+  (p72-74). Errores de texto, sin efecto para el driver.
+- **D72-11.** `USER_DATA_03/04`: "10 bytes (1 unpaged word plus 2 paged
+  words)" (p72-89): son 3 palabras, 6 bytes.
+- **D72-12.** Fault log: la tabla 6 repite "Fault_log [Position_last-170] 237"
+  (p72-81); con 183 bytes (55 a 237) sería `Position_last-182`. El ejemplo
+  (p72-84) tiene hex mal en los bytes 58 y 59 (`40`, `41` por `3A`, `3B`) y
+  `Status_temperature2` en la posición 30, que es del canal 1.
+- **D72-13.** p72-80 vuelve a nombrar `Mfr_config_all_fast_fault_log`, que no
+  existe en `MFR_CONFIG_ALL_LTC2972` (b10 reservado).
 
 ### 10.2 Diferencias con `ideas.md` y `bus/pmbus/LEEME.md`
 
 - **I1.** `MFR_SPECIAL_ID & 0xFFF0` = `0x0220`: el datasheet solo dice "Always
-  returns 0x0226"; la máscara sale del driver de Linux. Para el LTC2972,
-  `0x0310` también sale de Linux (sección 11).
+  returns 0x0226"; la máscara sale del driver de Linux. Para el LTC2972, el
+  datasheet dice "Always returns 0x0310" (p72-88), que coincide con Linux.
 - **I2.** "Si `pec_en` está en 1, el chip ignora las escrituras sin PEC": el
   datasheet no lo dice; dice "1: PEC is enabled". Puede ser cierto, pero es a
   medir. Lo que sí está confirmado es lo que `ideas.md` pedía verificar: con
@@ -1488,9 +1548,26 @@ Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
   cualquier página borra los picos de VIN/IIN/PIN de todo el chip, ¿la
   historia en la instancia tiene que leer todos los picos del chip antes de
   cada `CLEAR_FAULTS`?
-- **P12. LTC2972**: no se pudo bajar el datasheet completo de analog.com
-  (conexión cortada o rechazada). ¿Podés agregarlo al repositorio de
-  datasheets (`ltc2972.pdf`, Rev. más nueva) antes de cubrir ese chip?
+- **P12. LTC2972**: cerrada. El datasheet oficial (Rev. C) ya está en el
+  repositorio de datasheets y la sección 11 sale de él.
+- **P13. LTC2972 en la placa de referencia**: ¿hay algún LTC2972 en la placa o en otra
+  placa que vaya a usar el driver? Si no lo hay, ¿el driver lo soporta igual
+  (tabla por modelo) aunque no se pueda probar en hardware?
+- **P14. Conflictos del datasheet del LTC2972** (D72-1 a D72-7): para los
+  valores de fábrica en conflicto (`ON_OFF_CONFIG`, `MFR_RETRY_COUNT`) y el
+  paginado en conflicto (`READ_IIN`/`READ_PIN` y sus picos, `MFR_DAC`), ¿se
+  toma la tabla resumen (como hace este documento) y se mide en un chip?
+  *Recomendación* para `READ_IIN`, `READ_PIN` y `0xC4`–`0xC7` en el LTC2972:
+  que el driver los lea **escribiendo `PAGE` = 0**. Es correcto con las dos
+  interpretaciones: si no son paginados, `PAGE` no importa; si lo son, la
+  página 0 es válida. Leerlos como no paginados con el `PAGE` que haya quedado
+  sería peor: si quedó en `0xFF` y el comando resultara paginado, daría datos
+  impredecibles y una falla CML (p72-31). El costo es una escritura de `PAGE`
+  más por lectura.
+- **P15. `0xB5`**: es `MFR_LTC_RESERVED_1` (R/W) en el LTC2975 y
+  `MFR_FIRST_FAULT` (solo lectura) en el LTC2972. ¿El descriptor de la capa de
+  registros lo deja fuera en el LTC2975 (es reservado) para que una misma
+  herramienta no escriba en `0xB5` creyendo que es el otro?
 
 ### 10.4 Qué conviene medir en la placa
 
@@ -1532,56 +1609,384 @@ Todo con lecturas, salvo donde se dice. Con el firmware detenido.
 - **M15.** `STATUS_CML` y `MFR_COMMON` b7 (`ALERTB`) antes y después de un
   escaneo con `i2cdetect -r` o de `i2c_check` (I10): ¿marca
   `Status_cml_pmbus_fault`?
+- **M16.** Solo si hay un LTC2972: `MFR_SPECIAL_ID`, `ON_OFF_CONFIG`,
+  `MFR_RETRY_COUNT`, `MFR_CONFIG_LTC2972` (¿b3 en 1?), y si `READ_IIN` y
+  `MFR_DAC` dan lo mismo con `PAGE` 0 y 1 (D72-1, D72-3, D72-6, D72-7, D72-9).
 
 ---
 
-## 11. LTC2972
+## 11. LTC2972: diferencias con el LTC2975
 
-**Esta sección se completa cuando el datasheet oficial del LTC2972 esté en
-`~/Documents/datasheets/output/ltc2972/`.** Hasta entonces, todo lo de abajo
-queda sin confirmar.
+### Fuente
 
-### Qué se consiguió y de dónde
+- Datasheet oficial del LTC2972 **Rev. C (04/21)**, `~/Documents/datasheets/ltc2972.pdf`
+  (112 páginas), y su conversión `~/Documents/datasheets/output/ltc2972/ltc2972.llm.md`.
+  Se leyó la conversión entera y se confirmó en el PDF todo lo dudoso. Las
+  referencias de esta sección con `p72-NN` son páginas del PDF del LTC2972 (coinciden
+  con el número impreso); las `pNN` sin prefijo siguen siendo del LTC2975.
+- Lo que sale del driver de Linux (`ltc2978.c`) queda marcado **[Linux]**.
+- La comparación de las tablas resumen se hizo con un script sobre las dos
+  conversiones (nombre, tipo, paginado, formato, unidad, EEPROM, valor por
+  defecto) y después a ojo contra los dos PDF.
 
-- **No hay datasheet local.** El de Analog Devices
-  (`analog.com/media/en/technical-documentation/data-sheets/ltc2972.pdf`) no
-  se pudo bajar: la conexión se cortaba o daba timeout; otra URL de ADI que dio
-  el buscador (`wcm-cce.cldnet.analog.com`) rechazó la conexión.
-- Se leyó una **copia parcial de terceros**:
-  `datasheet.chipsmall.com/LTC2972CUJF-PBF/336552.pdf`. Es una vista previa:
-  una portada del distribuidor más las **primeras 25 páginas** del datasheet
-  **Rev. A** (pie "2972fa") de un total de 112 (según el índice). Se marca
-  abajo como **[2972 parcial]**. No es una revisión actual ni una fuente
-  oficial; los datos hay que confirmarlos con el datasheet de ADI.
-- Del **driver de Linux** (`drivers/hwmon/pmbus/ltc2978.c`, GitHub, rama
-  `master`) se tomó el ID y la cantidad de páginas. Se marca **[Linux]**.
-- **Nada de esta sección sale de memoria.**
+### 11.1 Identificación
 
-### Diferencias encontradas
-
-| Tema | LTC2975 (datasheet Rev. D) | LTC2972 | Fuente LTC2972 |
+| Tema | LTC2975 | LTC2972 | Ref. LTC2972 |
 |---|---|---|---|
-| Canales / páginas | 4 (0 a 3) | 2 ("Sequence, Trim, Margin and Supervise Two Power Supplies"); `LTC2972_NUM_PAGES 2` | [2972 parcial] p1; [Linux] |
-| `MFR_SPECIAL_ID` | `0x0226` | `LTC2972_ID 0x0310` con máscara `0xFFF0`. El valor del datasheet está en la página 88, que **no se consiguió** | [Linux] |
-| Direcciones | Base `0x5C` + N (0 a 8), ASEL0/ASEL1 ternarios, global `0x5B`, ARA `0x0C` | Igual: misma tabla, "nine LTC2972s ... eighteen outputs" | [2972 parcial] p21, p23 |
-| Pin VDDIO | No existe (umbrales fijos, bus a 3,13–3,6 V) | Existe: umbral de entradas digitales ≈ 45 % de VDDIO (1,62 a 3,6 V); bus de 1,8 a 3,3 V | [2972 parcial] p1, p5, p16 |
-| `t_TIMEOUT_BUS` | 25/35 ms; 200/280 ms | Igual (típ./máx.) | [2972 parcial] p10 |
-| `t_MASS_WRITE` | 440 ms típ., 4100 ms máx. | **200 ms típ.**, 4100 ms máx. | [2972 parcial] p9 |
-| `t_INIT` | 30 ms | 30 ms | [2972 parcial] p5 |
-| Comandos de EEPROM ocupados | Tabla 1 | Mismos tiempos (30, 175, 20, 20, 2 ms); "The LTC2972 will not accept any commands ... The command byte will be NACKed. MFR_COMMON may always be read." No menciona `ALERTB` | [2972 parcial] p22 (Rev. A) |
-| Otros comandos ocupados | Tabla 2 (11 comandos) | Solo `MFR_CONFIG` < 50 µs e `IOUT_CAL_GAIN` / `IOUT_CAL_OFFSET` < 500 µs | [2972 parcial] p22 (Rev. A; el LTC2975 Rev. C amplió esta tabla, así que la del LTC2972 actual puede ser distinta) |
-| `IOUT_CAL_OFFSET` (`0x39`) | **No existe** | R/W word, paginado, L11, A, EEPROM, defecto 0 `0x8000`: "Offset applied to the current sense measurement in Amps" | [2972 parcial] p25 |
-| Comandos `0x00`–`0x43` del resumen | — | Mismos códigos, tipos, formatos y valores por defecto que el LTC2975 en lo que se ve (`PAGE`, `OPERATION` `0x00`, `ON_OFF_CONFIG` `0x1E`, `VOUT_MODE` `0x13`, `VOUT_COMMAND` `0x2000`, `VOUT_MAX` `0x8000`, márgenes, `VIN_ON`/`OFF`, `IOUT_CAL_GAIN`, `VOUT_OV_*`, `VOUT_UV_WARN`) | [2972 parcial] p25 |
-| Comandos que aparecen solo en el índice del LTC2972 | — | `MFR_DAC_STARTUP`, `MFR_PG_CONFIG`, `MFR_PG_GPO`, `MFR_STATUS_2`, `MFR_FIRST_FAULT`, `IOUT_CAL_OFFSET`; los de configuración se llaman `MFR_CONFIG_LTC2972`, `MFR_CONFIG_ALL_LTC2972`, `MFR_CONFIG2_LTC2972`, `MFR_CONFIG3_LTC2972`. Códigos, formatos y bits: **no disponibles** | [2972 parcial] índice p2–p3 |
-| Corriente de salida | `IOUT_OC_FAULT_LIMIT`, `IOUT_OC_WARN_LIMIT`, `IOUT_UC_FAULT_LIMIT` y sus respuestas | El índice de "Output Current Commands" solo lista `IOUT_CAL_GAIN and IOUT_CAL_OFFSET`, `IOUT_OC_WARN_LIMIT`, `MFR_IOUT_CAL_GAIN_TC`, y "Fault Responses" no lista `IOUT_OC/UC_FAULT_RESPONSE`. **Puede que el LTC2972 no tenga supervisión rápida de corriente**; no se puede confirmar sin la tabla resumen completa | [2972 parcial] índice |
-| Linux | `info->pages = 4`, mismas funciones de lectura | `info->pages = 2`, `PMBUS_HAVE_IIN \| PMBUS_HAVE_PIN`, misma `ltc2975_read_word_data` | [Linux] |
+| `MFR_SPECIAL_ID` | `0x0226` | **`0x0310`**: "Always returns 0x0310"; la tabla resumen dice "784; 0x0310" | p72-88, p72-29 |
+| `MFR_SPECIAL_ID & 0xFFF0` | `0x0220` | `0x0310` (coincide con `LTC2972_ID 0x0310` [Linux]) | — |
+| Canales / páginas | 4 | **2**: "The LTC2972 has two pages" | p72-31 |
+| Valores válidos de `PAGE` | `0x00`–`0x03`, `0xFF` | **`0x00`, `0x01`**, `0xFF`; el resto reservado | p72-31 |
+| `PAGE` = `0xFF` | `CLEAR_FAULTS`, `OPERATION`, `ON_OFF_CONFIG` | Igual | p72-31 |
+| `MFR_PAGE_FF_MASK` | 4 bits, defecto `0x0F` | 2 bits (b1, b0; b[7:2] reservados), **defecto `0x03`** | p72-33 |
+| Dirección | Base + N, N = 0 a 8, ASEL1/ASEL0 ternarios, base de fábrica `0x5C` | **Igual** (misma tabla 3: `0x5C`–`0x64`) | p72-21, p72-23 |
+| Global / ARA | `0x5B` / `0x0C` | **Igual**: "always responds to its global address and the SMBus Alert Response address" | p72-21, p72-23 |
+| `CAPABILITY`, `PMBUS_REVISION`, `VOUT_MODE` | `0xB0`, `0x11`, `0x13` | Igual | p72-88, p72-52 |
+| Pin VDDIO | No existe | Fija el umbral de las entradas digitales (SDA, SCL, ALERTB, PWRGD, FAULTB, CONTROL, PG, WDI/RESETB, WP) en ≈ 45 % de VDDIO (1,62 a 3,6 V): bus de 1,8 a 3,3 V. Especificado: V_IH ≥ 0,7·VDDIO, V_IL ≤ 0,3·VDDIO | p72-5, p72-8, p72-20 |
 
-### Pendiente para el LTC2972
+Consecuencia para `init`: los dos chips se distinguen sin ambigüedad con
+`MFR_SPECIAL_ID & 0xFFF0` (`0x0220` o `0x0310`), con la misma secuencia de
+lecturas seguras de la sección 1 (todas existen y son no paginadas en los
+dos). `MFR_PADS` también sirve en el LTC2972 para ASEL (b[9:6], p72-72).
 
-Todo lo demás: la tabla resumen completa (p25 a p30 del suyo), los bits de
-`MFR_CONFIG_*_LTC2972`, `MFR_PADS`, `MFR_COMMON`, `MFR_PWRGD_EN`,
-`MFR_FAULTBn_RESPONSE` (con 2 canales), los comandos nuevos (`MFR_PG_*`,
-`MFR_STATUS_2`, `MFR_FIRST_FAULT`, `MFR_DAC_STARTUP`), el formato y tamaño del
-fault log (con 2 canales no puede ser el mismo), `MFR_SPECIAL_ID` según el
-datasheet, y el texto de `MFR_VOUT_PEAK`. Hace falta el datasheet oficial
-(P12).
+### 11.2 Comandos: cuántos y cuáles difieren
+
+- El LTC2972 tiene **131 comandos** en la tabla resumen (p72-25 a p72-30);
+  el LTC2975, 130.
+Por **código**, que es como se va a indexar la tabla:
+
+- Códigos presentes en los dos: **126**. Códigos solo en el LTC2972: **5**
+  (`0x39` `IOUT_CAL_OFFSET`, `0xB7` `MFR_STATUS_2`, `0xCB` `MFR_PG_CONFIG`,
+  `0xCD` `MFR_DAC_STARTUP`, `0xCE` `MFR_PG_GPO`). 126 + 5 = 131. Códigos solo
+  en el LTC2975: **4** (`0x46`, `0x47`, `0x4B`, `0x4C`: falla rápida de
+  corriente y sus respuestas). 126 + 4 = 130.
+- De los 126 comunes, **1 código tiene un comando distinto en cada chip**:
+  `0xB5` (`MFR_LTC_RESERVED_1`, R/W, en el LTC2975; `MFR_FIRST_FAULT`, solo
+  lectura, en el LTC2972).
+- **115 códigos coinciden exactamente** en nombre, tipo, paginado, formato,
+  unidad, EEPROM y valor por defecto de la tabla resumen. Uno de ellos,
+  `0xFA` (`MFR_IOUT_SENSE_VOLTAGE`), coincide en esas columnas pero cambia la
+  escala en la descripción (11.5). Los **11 códigos que difieren** en esas
+  columnas son `0x4A`, `0xB5`, `0xC8`, `0xC9`, `0xCA`, `0xD0`, `0xD1`, `0xD9`,
+  `0xDA`, `0xE4` y `0xE7`. Ojo: "coincide en la tabla resumen" no quiere decir
+  "se comporta igual"; las diferencias de bits y de límites internos están en
+  11.3 y 11.5. **El LTC2972 no tiene supervisión rápida de
+  corriente**: solo el aviso `IOUT_OC_WARN_LIMIT`, medido por ADC (p72-54).
+
+#### Comandos nuevos del LTC2972 (mismas columnas que la sección 4)
+
+| Código | Nombre | Trans. | B | Pág. | Formato | Unidad | Defecto | EE | Efectos | Ref |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `0x39` | IOUT_CAL_OFFSET | R/W word | 2 | Y | L11 | A | 0 `0x8000` | Y | Se suma a `READ_IOUT` (p72-54); como el aviso OC lo mide el ADC (p72-54), cambia también cuándo salta el aviso y baja ALERTB (*deducción*) | 72-25/72-54 |
+| `0xB5` | MFR_FIRST_FAULT | R word | 2 | N | Reg | — | NA | N | RO; se borra con `CLEAR_FAULTS` o con un ciclo off→on de un canal (p72-74); va al fault log | 72-27/72-74 |
+| `0xB7` | MFR_STATUS_2 | R word | 2 | Y | Reg | — | NA | N | RO; bits pegajosos hasta `CLEAR_FAULTS` o encendido del canal (p72-74) | 72-27/72-74 |
+| `0xCB` | MFR_PG_CONFIG | R/W word | 2 | Y | Reg | — | `0xC046` | Y | SAL (pin PGn: qué fallas lo bajan, deglitch, modo GPO); **bloqueado con protección nivel 1 y nivel 2** (p72-60) | 72-28/72-60 |
+| `0xCD` | MFR_DAC_STARTUP | R/W word | 2 | Y | Reg | código (*la unidad no la da el datasheet*) | `0x0000` | Y | SAL: código con que se conecta el DAC al encender con `dac_mode` = `10` (p72-53) | 72-28/72-53 (det. 72-54) |
+| `0xCE` | MFR_PG_GPO | R/W byte | 1 | Y | Reg | — | `0x00` | Y | SAL: fuerza el pin PGn si `Mfr_pg_operation` = `00`; escribible con nivel 2, bloqueado con nivel 1 (p72-62) | 72-28/72-62 |
+
+#### Comandos presentes en los dos con algo distinto
+
+| Código | Comando | LTC2975 | LTC2972 | Ref. LTC2972 |
+|---|---|---|---|---|
+| `0x02` | ON_OFF_CONFIG | `0x1E` | Resumen: `0x1E`; **tabla de la sección: `0x12`** (D72-1) | p72-25, p72-36 |
+| `0x4A` | IOUT_OC_WARN_LIMIT | EEPROM = Y | **EEPROM vacío** en las dos tablas del LTC2972 (D72-2) | p72-26, p72-54 |
+| `0x4A` | IOUT_OC_WARN_LIMIT | Aviso junto a la falla OC rápida | Única protección de corriente; la mide el ADC (p72-54) | p72-54 |
+| `0x89`, `0x97`, `0xC4`–`0xC7` | READ_IIN, READ_PIN, MFR_IIN_PEAK/MIN, MFR_PIN_PEAK/MIN | Paginado N | Resumen: N; **tabla de telemetría: Y** (D72-3) | p72-27, p72-28, p72-75 |
+| `0xB5` | — | `MFR_LTC_RESERVED_1`, R/W word, paginado, EEPROM | `MFR_FIRST_FAULT`, R word, no paginado. La tabla de p72-68 lo pone en `0xB6` (D72-4) | p72-27, p72-68 |
+| `0xC2` | MFR_SPECIAL_LOT | `0xC2` | Resumen `0xC2`; la tabla de p72-88 dice **`0xE8`** (D72-5) | p72-28, p72-88 |
+| `0xC8`–`0xCA` | MFR_COMMAND_PLUS, MFR_DATA_PLUS0/1 | Defecto no especificado | Resumen: `0x0000`; tabla de la sección: vacío | p72-28, p72-31 |
+| `0xD0` | MFR_CONFIG_LTC2972 | `MFR_CONFIG_LTC2975` | Otro nombre, mismo defecto `0x0080`, **otros bits** (11.3) | p72-38 |
+| `0xD1` | MFR_CONFIG_ALL_LTC2972 | `0x0F7B` | **`0x007B`**, otros bits (11.3) | p72-28, p72-44 |
+| `0xD9`, `0xDA` | MFR_CONFIG2/3_LTC2972 | AUXFAULTB ante OV/OC; ante UC + tracking | Solo OV (CONFIG2) y **UV** (CONFIG3), 2 bits (11.3) | p72-41 |
+| `0xE0` | MFR_DAC | Paginado Y | Resumen: Y; **tabla de la sección: N** (D72-6); defecto NA / `0x0000` como en el LTC2975 | p72-29, p72-52 |
+| `0xE4` | MFR_PAGE_FF_MASK | `0x0F` | `0x03` | p72-29 |
+| `0xE7` | MFR_SPECIAL_ID | `0x0226` | `0x0310` | p72-29 |
+| `0xF7` | MFR_RETRY_COUNT | `0x07` | Resumen: `0x07`; **tabla de la sección: `0x00`** (y "REF PAGE 52") (D72-7) | p72-30, p72-63 |
+| `0xFA` | MFR_IOUT_SENSE_VOLTAGE | LSB 3,05 µV | LSB **3,05 µV o 91,5 µV** según `Mfr_config_imon_sel` del canal (p72-78) | p72-30, p72-78 |
+
+Diferencias de comportamiento en comandos que la tabla resumen da como
+iguales:
+
+| Comando | LTC2975 | LTC2972 | Ref. LTC2972 |
+|---|---|---|---|
+| `TON_DELAY`, `TOFF_DELAY` | Límite interno 655 ms, paso 10 µs | **13,1 s**; paso 10 µs debajo de 655 ms, 200 µs arriba | p72-58 |
+| `TON_RISE`, `TON_MAX_FAULT_LIMIT` | 655 ms, 10 µs | Igual | p72-58 |
+| `IOUT_CAL_GAIN` / `READ_IOUT` | `READ_IOUT` = V / (gain · T_CORR) | Ídem **+ `IOUT_CAL_OFFSET`** | p72-54 |
+| `WRITE_PROTECT` nivel 1 | `WRITE_PROTECT`, `PAGE`, `MFR_EE_UNLOCK`, `STORE_USER_ALL` | Lo mismo **más `MFR_COMMAND_PLUS`** | p72-32 |
+| `WRITE_PROTECT` nivel 2 (y pin WP) | ... `OPERATION`, `MFR_COMMAND_PLUS`, `MFR_PAGE_FF_MASK`, `MFR_CLEAR_ENERGY`, `CLEAR_FAULTS` | Lo mismo **más `MFR_PG_GPO`** | p72-32 |
+| `MFR_EE_DATA` (escritura) | 0,17 ms típ. por palabra | **0,51 ms típ.** por palabra | p72-48 |
+| `MFR_DAC` tras reset/`RESTORE_USER_ALL` con `dac_mode` = `10` | `MFR_DAC` indefinido | Se usa `MFR_DAC_STARTUP` | p72-39, p72-53 |
+| Tracking | `Mfr_track_en_chann` en `MFR_CONFIG3` (no paginado); ignora UV y UC en `TOFF_DELAY` | `Mfr_config_track_en` en `MFR_CONFIG_LTC2972` b15 (paginado); ignora UV en `TOFF_DELAY` | p72-39, p72-43 |
+| `USER_DATA_03/04` | "1 unpaged word plus 4 paged words" | "1 unpaged word plus 2 paged words" (y dice "10 bytes", D72-11) | p72-89 |
+
+### 11.3 Registros de bits
+
+Solo se listan los registros que cambian. **Iguales en los dos** (bits,
+nombres y significados): `OPERATION`, `ON_OFF_CONFIG` (salvo el defecto, D72-1),
+`MFR_I2C_BASE_ADDRESS`, `MFR_COMMAND_PLUS` (el texto del LTC2972 también dice
+"Allowed values are 0 through 3" para la página, D72-8), `MFR_EIN_CONFIG`,
+`MFR_DAC`, `VOUT_OV/UV_FAULT_RESPONSE`, `OT/UT/VIN_OV/VIN_UV_FAULT_RESPONSE`,
+`TON_MAX_FAULT_RESPONSE`, `MFR_RETRY_COUNT`, `MFR_FAULTBn_PROPAGATE`,
+`STATUS_VOUT`, `STATUS_INPUT`, `STATUS_TEMPERATURE`, `STATUS_CML`,
+`MFR_COMMON`, `MFR_FAULT_LOG_STATUS`, `CAPABILITY`,
+`PMBUS_REVISION`, `MFR_INFO`, `MFR_EE_UNLOCK`, `MFR_EE_ERASE`.
+
+**`PAGE`** (p72-31): solo `0x00`, `0x01` y `0xFF` son válidos.
+
+**`MFR_PAGE_FF_MASK`** (p72-33): b[7:2] reservados, b1 canal 1, b0 canal 0.
+Defecto `0x03`.
+
+**`MFR_CONFIG_LTC2972`** (`0xD0`, paginado, p72-39–p72-40). Defecto `0x0080`:
+
+| Bit | LTC2975 | LTC2972 | Def. LTC2972 |
+|---|---|---|---|
+| b15 | Reservado | **`Mfr_config_track_en`**: 1 = canal esclavo de tracking; deshabilita UV en `TOFF_DELAY` | 0 |
+| b14 | `Mfr_config_cascade_on` | Igual | 0 |
+| b[13:12] | `controln_sel`: CONTROL0–3 | `00` CONTROL0, `01` CONTROL1, **`10` y `11` reservados** | `00` |
+| b11 | `fast_servo_off` | Igual | 0 |
+| b10 | `supervisor_resolution` | Igual | 0 |
+| b9 | Reservado | Reservado | 0 |
+| b8 | Reservado | **`Mfr_config_imon_sel`**: 0 = sensado DCR (±170 mV); 1 = IMON con buffer (−0,1 a 6,0 V) | 0 |
+| b7 | `servo_continuous` | Igual | 1 |
+| b6 | `servo_on_warn` | Igual | 0 |
+| b[5:4] | `dac_mode` (con `10` tras reset: `MFR_DAC` indefinido) | Igual, pero con `10` tras reset o `RESTORE_USER_ALL` usa `MFR_DAC_STARTUP` | `00` |
+| b3 | `Mfr_config_vo_en_wpu_en` (pull-up débil de VOUT_EN) | **Reservado, "Always set to 1"** (D72-9: el defecto `0x0080` lo tiene en 0) | ? |
+| b2 | `vo_en_wpd_en` | Igual (el texto ya no dice "charge-pumped") | 0 |
+| b1 | `dac_gain` | Igual | 0 |
+| b0 | `dac_pol` | Igual | 0 |
+
+**`MFR_CONFIG_ALL_LTC2972`** (`0xD1`, no paginado, p72-44). Defecto `0x007B`:
+
+| Bit | LTC2975 | LTC2972 | Def. LTC2975 → LTC2972 |
+|---|---|---|---|
+| b[15:13] | Reservado | Reservado | 0 → 0 |
+| b12 | Reservado | **`Mfr_config_all_en_short_cycle_fault`**: 1 = un ON antes de terminar el OFF anterior es falla (`Mfr_status_2_shortcycle_fault`) | 0 → 0 |
+| b11 | `pwrgd_off_uses_uv` | Igual | **1 → 0** (el LTC2972 usa `POWER_GOOD_OFF` de fábrica) |
+| b10 | Reservado, "Don't care" | Igual | 1 → 0 |
+| b9 | `control3_pol` | **Reservado** ("Always returns 0") | 1 → 0 |
+| b8 | `control2_pol` | **Reservado** ("Always returns 0") | 1 → 0 |
+| b7 | `fault_log_enable` | Igual | 0 → 0 |
+| b6 | `vin_on_clr_faults_en` | Igual | 1 → 1 |
+| b5 | `control1_pol` | Igual | 1 → 1 |
+| b4 | `control0_pol` | Igual | 1 → 1 |
+| b3 | `vin_share_enable` | Igual | 1 → 1 |
+| b2 | `pec_en` ("0: PEC is accepted but not required") | Igual (p72-44) | 0 → 0 |
+| b1 | `longer_pmbus_timeout` | Igual | **1 → 1** (también el timeout largo de fábrica) |
+| b0 | `auxfaultb_wpu_dis` | **Reservado, "Always set to 1"** (no hay pull-up en AUXFAULTB) | 1 → 1 |
+
+**`MFR_CONFIG2_LTC2972`** (`0xD9`, p72-41): b1/b0 =
+`Mfr_auxfaultb_ov_fault_response_chan1/0` (OV de VOUT). No tiene los bits de
+OC (b[7:4] del LTC2975). b[7:2]: no documentados (no especificado). Defecto `0x00`.
+
+**`MFR_CONFIG3_LTC2972`** (`0xDA`, p72-41): b1/b0 =
+`Mfr_auxfaultb_uv_fault_response_chan1/0`: **UV de VOUT**, no UC. No tiene
+`Mfr_track_en` (pasó a `MFR_CONFIG_LTC2972` b15). b[7:2]: no documentados.
+Defecto `0x00`.
+
+**`MFR_PWRGD_EN`** (`0xD4`, p72-62): b8 `wdog` igual; b[7:2] reservados; b1/b0
+canales 1 y 0.
+
+**`MFR_FAULTB0/1_RESPONSE`** (p72-68): b[7:2] reservados; b1/b0 canales 1 y 0.
+
+**`MFR_PADS`** (`0xE5`, p72-72–p72-73):
+
+| Bits | LTC2975 | LTC2972 |
+|---|---|---|
+| b[15:12] | pwrgd, alertb, faultb drive | Igual |
+| b[11:10] | Reservado (`00`) | **`Mfr_pads_pg_drive[1:0]`**: b11 = PG1, b10 = PG0; 0 = este chip lo baja |
+| b[9:6] | asel1, asel0 | Igual |
+| b5, b4 | control1, control0 | Igual |
+| b[3:2] | faultb (nivel) | Igual |
+| b1 | control2 | **`Mfr_pads_pg1`** (nivel de PG1) |
+| b0 | control3 | **`Mfr_pads_pg0`** (nivel de PG0) |
+
+**`STATUS_BYTE` / `STATUS_WORD`** (p72-69): b4 `iout_oc` "Not supported.
+Always returns 0"; b14 `Status_word_iout` es "An output current **warning**
+has occurred". El resto igual.
+
+**`STATUS_IOUT`** (p72-70): solo b5 `Status_iout_oc_warn`. b7 (`oc_fault`) y
+b4 (`uc_fault`) "Not supported. Always returns 0".
+
+**`STATUS_MFR_SPECIFIC`** (p72-72): mismos bits; b1 sigue diciendo "V_OUT or
+I_OUT fault" aunque AUXFAULTB solo responde a OV/UV (D72-10).
+
+**`MFR_STATUS_PLUS0/1`** (solo por peek, p72-34): en el LTC2972 los dos bits
+están bien definidos: b1 `Mfr_status_plus_poke_failed` (poke no habilitado;
+a diferencia del LTC2975, no incluye "or an illegal Mfr_command_plus_page
+value was used", p34 contra p72-34),
+b0 **`Mfr_status_plus_block_peek_failed`**: "Last block peek was aborted due
+to an intervening fault log EEPROM write, MFR_FAULT_LOG_STORE command, or
+standard PMBus block read of MFR_FAULT_LOG". Ver D3 (LTC2975).
+
+**Registros nuevos:**
+
+`MFR_PG_CONFIG` (`0xCB`, paginado, p72-60–p72-61). Defecto `0xC046`:
+
+| Bit | Nombre | Significado | Def. |
+|---|---|---|---|
+| b15 | `Mfr_pg_fault_sel_vout_ov` | 1: OV de VOUT al pin PG (con deglitch extra). Solo con `pg_operation` = `10`/`11` | 1 |
+| b14 | `Mfr_pg_fault_sel_vout_uv` | 1: UV de VOUT al pin PG (ídem) | 1 |
+| b13 | `Mfr_pg_fault_sel_iout_oc` | No soportado | 0 |
+| b12 | `Mfr_pg_fault_sel_iout_uc` | No soportado | 0 |
+| b11 | `Mfr_pg_fault_sel_temp_ot` | 1: OT al pin PG | 0 |
+| b10 | `Mfr_pg_fault_sel_temp_ut` | 1: UT al pin PG | 0 |
+| b9 | `Mfr_pg_fault_sel_vin_ov` | 1: OV de VIN al pin PG | 0 |
+| b8 | `Mfr_pg_fault_sel_vin_uv` | 1: UV de VIN al pin PG | 0 |
+| b7 | `Mfr_pg_fault_sel_ton_max` | 1: falla TON_MAX al pin PG | 0 |
+| b6 | `Mfr_pg_fault_sel_vout_en` | 1: VOUT_EN invertido al pin PG. A diferencia de los otros bits, no dice "Only applies if Mfr_pg_operation=10b or 11b". Propagar VOUT_EN anula el deglitch de OV/UV: "Any programmed deglitching ... will be effectively disabled if the VOUT_EN signal is also propagated" (p72-60) | 1 |
+| b5 | Reservado | 0 | 0 |
+| b[4:2] | `Mfr_pg_ov_uv_deglitch` | `000` ninguno, `001` 200 µs, `010` 1 ms, `011` 5 ms, `100` 10 ms, `101` 20 ms, `110` 50 ms, `111` 100 ms | `001` |
+| b[1:0] | `Mfr_pg_operation` | `11` fallas en Hi-Z activo; `10` fallas activo bajo; `01` reservado; `00` el pin sigue a `Mfr_pg_gpo_force` | `10` |
+
+Durante power-on reset, reset por WDI o `RESTORE_USER_ALL`, los PG quedan bajos
+hasta terminar la carga de la EEPROM (p72-60).
+
+`MFR_PG_GPO` (`0xCE`, paginado, p72-62). Defecto `0x00`: b[7:1] reservados;
+b0 `Mfr_pg_gpo_force`: 1 = PG en Hi-Z, 0 = PG bajo. Solo actúa con
+`Mfr_pg_operation` = `00`.
+
+`MFR_DAC_STARTUP` (`0xCD`, paginado, p72-53): b[15:10] reservados (0), b[9:0]
+`Mfr_dac_startup_val`. Defecto `0x0000`.
+
+`MFR_STATUS_2` (`0xB7`, paginado, p72-74):
+
+| Bit | Nombre | Significado | Pegajoso | ALERTB | Canal |
+|---|---|---|---|---|---|
+| b[15:3] | Reservado | 0 | | | |
+| b2 | `Mfr_status_2_shortcycle_fault` | El canal recibió ON antes de terminar de secuenciar el OFF | Sí | Sí | página |
+| b1 | `Mfr_status_2_vinen_drive` | "AUXFAULTB pad is being driven low by this chip" (D72-10) | No | No | todos |
+| b0 | `Mfr_status_2_vin_caused_off` | El canal se apagó porque VIN_SNS bajó de `VIN_OFF` | Sí | No | página |
+
+`MFR_FIRST_FAULT` (`0xB5`, no paginado, p72-74). Se borra a `0x0000` con
+`CLEAR_FAULTS` o con un off→on de un canal; se captura aunque el fault log esté
+deshabilitado:
+
+| Bits | Nombre | Significado |
+|---|---|---|
+| b[15:12] | `Mfr_first_fault_page` | `0xF` global, `0x1` canal 1, `0x0` canal 0; resto reservado |
+| b[11:8] | `Mfr_first_fault_bit_num` | Bit del registro de estado indicado en b[7:0] |
+| b[7:0] | `Mfr_first_fault_cmd` | `0x80` STATUS_MFR_SPECIFIC, `0x7D` STATUS_TEMPERATURE, `0x7C` STATUS_INPUT, `0x7A` STATUS_VOUT, `0x00` ninguno; resto reservado |
+
+### 11.4 Protocolo y tiempos
+
+| Tema | LTC2975 | LTC2972 | Ref. LTC2972 |
+|---|---|---|---|
+| Transacciones, PEC | Write/Read Byte/Word, Send Byte, Block Read (255), ARA; PEC y GCP | **Igual** | p72-21 |
+| `pec_en` = 0 | "PEC is accepted but not required" | **Igual** | p72-44 |
+| PEC siempre verificado | "PEC checking is always active in the LTC2975" | Igual ("in the LTC2972") | p72-71 |
+| Ocupado | NACK al byte de comando, falla BUSY, ALERTB; `MFR_COMMON` b6 | **Igual** | p72-22, p72-73 |
+| Cuándo esperar | "polling loop" antes de send/write | "add polling **after** issuing a SEND BYTE, WRITE BYTE or WRITE WORD"; los tiempos de la tabla 2 suponen 400 kHz y comandos seguidos | p72-22 |
+| Tabla 1 (EEPROM) | 30, 175, 20, 20, 2 ms | **Igual** | p72-22 |
+| Tabla 2 (RAM) | 11 comandos | Los mismos **menos `IOUT_OC_FAULT_LIMIT` e `IOUT_UC_FAULT_LIMIT`** (no existen): `IOUT_CAL_GAIN` y `MFR_IIN_CAL_GAIN` < 500 µs; `MFR_DATA_PLUS0/1`, `MFR_CONFIG`, `TON_RISE`, `VOUT_OV/UV_FAULT_LIMIT`, `MFR_DAC` < 50 µs. `IOUT_CAL_OFFSET` **no figura** | p72-22 |
+| `CLEAR_FAULTS` | Hasta 500 µs | Igual | p72-22 |
+| `t_MASS_WRITE` | 440 típ., 4100 máx. ms | **200 típ.**, 4100 máx. ms | p72-8 |
+| `t_TIMEOUT_BUS` | 25/35 ms; 200/280 ms (típ./máx.) | **Igual** | p72-10 |
+| `longer_pmbus_timeout` de fábrica | 1 | 1 (`0x007B`) | p72-28 |
+| `t_UPDATE_ADC` | 190 ms típ. (hd = 0), 500 ms típ. (hd = 1) | **135 ms típ., 305 ms típ.** | p72-6 |
+| `t_S_VDAC` (servo rápido) | 250 µs típ. | **500 µs típ.** | p72-7 |
+| `t_INIT`, `t_OFF_MIN` | 30 ms típ., 100 ms típ. | Igual | p72-5, p72-10 |
+| `MFR_EE_DATA` (escritura) | 0,17 ms típ. por palabra | **0,51 ms típ.** por palabra | p72-48 |
+| EEPROM | 10 000 ciclos, 20 años | Igual | p72-8 |
+
+### 11.5 Formatos y rangos
+
+| Tema | LTC2975 | LTC2972 | Ref. LTC2972 |
+|---|---|---|---|
+| `VOUT_MODE` / L16 | `0x13`, exponente −13 | **Igual** | p72-52 |
+| L11, CF | — | Igual, salvo `MFR_IOUT_SENSE_VOLTAGE` | p72-30 |
+| `MFR_IOUT_SENSE_VOLTAGE` | `Y · 0,025 · 2^−13` V | `Y · X · 2^−13` V, **X = 0,025 o 0,75** según `Mfr_config_imon_sel` (3,05 o 91,5 µV/LSB) | p72-78 |
+| Entrada de corriente de salida | ±170 mV | ±170 mV, o **−0,1 a 6 V en modo IMON** (`imon_sel` = 1), con error ±0,25 % (≥ 1 V) o ±2,5 mV | p72-5, p72-6 |
+| Supervisor OV/UV (alta resolución) | ±1,0 % (1,5–3,8 V), ±1,5 % (0,8–1,5 V); **debajo de 0,8 V no especificado** | Lo mismo **más ±12 mV máx. para V ≤ 0,8 V** (sin ●: solo a 25 °C) | p72-7 |
+| Supervisor (baja resolución) | ±1,25 % (2–6 V) | Lo mismo más ±25 mV máx. para V ≤ 2 V (solo a 25 °C) | p72-7 |
+| ADC de tensión | 122 µV/LSB; ±0,25 % (≥ 1 V), ±2,5 mV | Igual | p72-5 |
+| `V_REF` | 1,232 V típ. | 1,228 V típ. | p72-5 |
+| Error de umbrales `VIN_ON/OFF` | Desde 4,5 V | Igual (debajo de 4,5 V no especificado) | p72-7 |
+| `READ_IIN`/`READ_PIN`/`MFR_EIN` | Válidos con 4,5 ≤ V_IN_SNS ≤ 15 V | Igual (nota 9) | p72-10 |
+| Energía | `TUE_ETB` ±1,5 %, `TUE_EIN` ±2,5 % | **±1 %, ±2 %** | p72-8 |
+| VOUT_EN, AUXFAULTB, SHARE_CLK | Pull-up débil opcional a ≈ 12 V en VOUT_EN y AUXFAULTB | "The VOUT_EN[1:0], AUX_FAULTB, and SHARE_CLK pins are not affected by the voltage at the V_DDIO pin and should always be pulled up to V_DD33"; no hay datos de pull-up interno (solo corrientes de pull-down) | p72-8, p72-20 |
+| Límites programables | Ver 4 | Iguales, salvo `TON_DELAY`/`TOFF_DELAY` (13,1 s) | p72-58 |
+
+Para la placa de referencia (si alguna vez hay un LTC2972): los umbrales de VDDC (0,77 y
+0,33 V) quedarían con ±12 mV a 25 °C en vez de "no especificado".
+
+### 11.6 Fault log
+
+Mismo comando, mismo tamaño (255 bytes, cuenta `0xFF`), mismas reglas de
+habilitar, guardar, restaurar y borrar (p72-80–p72-81), incluida "This bit is
+cleared only by a successful execution of an MFR_FAULT_LOG command" (p72-80).
+La frase del LTC2975 sobre el último byte ("It must be read to clear
+Mfr_fault_log_status_ram", p83) no está en el LTC2972, que solo dice "Bytes EE
+– FE Return 0x00 But Must Be Read" y "Use One Block Read Command to Read 255
+Bytes Total" (p72-87). **La estructura es
+otra** (p72-81–p72-87):
+
+- Preámbulo de **55 bytes** (0 a 54): 0 `Position_last`; 1 reservado (`0x00`);
+  2–7 `SharedTime` (41 bits, 200 µs; "cleared at power-up or after the LTC2972
+  is reset"); **8–9 `Mfr_first_fault`; 10 `FirstFaultTime`** (8 bits bajos del
+  contador al detectar la primera falla); 11–22 picos y mínimos del canal 0
+  (vout, temperature, iout); 23–34 VIN, IIN, PIN; 35–46 canal 1; 47–54 por
+  canal `Status_vout`, `Status_iout`, `Status_mfr_specific`, **`Mfr_status_2`**
+  (byte bajo).
+- Datos cíclicos: bytes **55 a 237**, en vueltas de **36 posiciones** (tabla 7,
+  p72-82): 0–1 `Read_temperature_2`; por canal (0: 2–14, 1: 23–35) vout (2),
+  `Status_vout`, `Status_mfr_specific`, **`Mfr_status_2`**,
+  `Read_temperature_1` (2), `Status_temperature`, `Status_iout`, iout (2),
+  pout (2); 15–16 `Read_vin`; 17 `Status_input`; 18 `0x0`; 19–20 `Read_iin`;
+  21–22 `Read_pin`.
+- Bytes 238 a 254: `0x00`, "Return 0x00 But Must Be Read" (p72-87).
+- Para el driver: el parser del fault log **depende del modelo** (posiciones,
+  tamaño de la vuelta, preámbulo).
+
+### 11.7 Qué implica para el driver
+
+**Puede ser común a los dos chips:**
+
+- Transporte, PEC siempre, espera de `MFR_COMMON` b6, manejo de ocupado y la
+  regla de releer `MFR_COMMON` ante un NACK.
+- Identificación en `init` con las mismas lecturas no paginadas; el modelo
+  sale de `MFR_SPECIAL_ID & 0xFFF0`.
+- Formatos L11 y L16 (exponente −13), los valores especiales `0x7C00`/`0x7BFF`
+  y el caso `0xF800` de `MFR_VOUT_PEAK` (el LTC2972 dice lo mismo, p72-78).
+- Los 115 códigos idénticos en la tabla resumen (salvo la escala de `0xFA`),
+  más los que solo cambian de nombre (`MFR_CONFIG*_LTC297x`), con sus bits por
+  modelo.
+- Tiempos de EEPROM (tabla 1), timeout de SMBus, `t_OFF_MIN`.
+- Command Plus (con la diferencia de protección nivel 1).
+
+**Tiene que depender del modelo detectado en `init`:**
+
+- Cantidad de páginas (máscara `0x0F` o `0x03`) y la validación de `page`.
+- La tabla de comandos: 5 códigos que solo existen en el LTC2972, 4 que solo
+  existen en el LTC2975, y **`0xB5`, que es un comando distinto en cada chip**
+  (en el LTC2975 es escribible; en el LTC2972 es de solo lectura).
+- Las decisiones D72 que entran en el descriptor del LTC2972: EEPROM de `0x4A`
+  (no especificado), máscara de páginas de `0x89`, `0x97` y `0xC4`–`0xC7`
+  (no paginados, leídos con `PAGE` = 0, P14), `MFR_DAC` paginado, y los
+  valores por defecto de `0x02` (`0x1E`) y `0xF7` (`0x07`, leerlo del chip).
+- El significado de los bits de `MFR_CONFIG`, `MFR_CONFIG_ALL`, `MFR_CONFIG2`,
+  `MFR_CONFIG3`, `MFR_PADS`, `MFR_PWRGD_EN`, `MFR_FAULTBn_RESPONSE`,
+  `MFR_PAGE_FF_MASK`, `STATUS_IOUT` y `STATUS_BYTE/WORD` b4.
+- Las listas de comandos escribibles con protección de nivel 1 y 2.
+- `MFR_IOUT_SENSE_VOLTAGE`: la escala depende además de `imon_sel` de cada
+  canal (hay que leer `MFR_CONFIG_LTC2972` b8 para decodificarlo, p72-78).
+- Atención de alertas: en el LTC2972 `Mfr_status_2_shortcycle_fault`
+  (`MFR_STATUS_2` b2) baja `ALERTB` y no está en `STATUS_MFR_SPECIFIC`
+  (p72-74). Una rutina que busque la causa de una alerta tiene que leer además
+  `MFR_STATUS_2` y, para el origen, `MFR_FIRST_FAULT`.
+- `STATUS_WORD` b14 (`Status_word_iout`): en el LTC2972 solo puede indicar un
+  aviso, nunca una falla (p72-69).
+- Qué borra `CLEAR_FAULTS`: en el LTC2972 también `MFR_FIRST_FAULT` y
+  `FirstFaultTime` (p72-74). Entra en el flag de "borra" de ese modelo.
+- `t_UPDATE_ADC` (135/305 ms típ. contra 190/500 ms típ., p72-6 y p6): lo usa la
+  demora de `MFR_CLEAR_ENERGY` y cualquier espera de telemetría nueva.
+- Escritura por `MFR_EE_DATA`: 0,51 ms típ. por palabra contra 0,17 ms (p72-48,
+  p48).
+- Bits reservados "Always set to 1": `MFR_CONFIG_LTC2972` b3 (p72-39) y
+  `MFR_CONFIG_ALL_LTC2972` b0 (p72-44). El driver los escribe con
+  leer-modificar-escribir. En el LTC2975, b0 de `MFR_CONFIG_ALL` es
+  `auxfaultb_wpu_dis` y b3 de `MFR_CONFIG` es `vo_en_wpu_en`: una función que
+  los ponga en 0 en el LTC2975 violaría el LTC2972 si no depende del modelo.
+- El parser del fault log.
+- Los límites internos de `TON_DELAY`/`TOFF_DELAY` si el driver valida rangos.
+- Cualquier función de la capa funcional de corriente: el LTC2972 no tiene
+  falla OC/UC.
