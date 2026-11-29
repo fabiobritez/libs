@@ -1,0 +1,84 @@
+# Diseño
+
+La especificación completa y las razones de cada decisión están en
+[`ideas.md`](../ideas.md). Este documento fija lo que es común a todas las
+librerías: dónde va cada archivo, cómo se compila y qué forma tiene una API.
+El detalle de cada librería está en su propio `LEEME.md`.
+
+## Estructura del repositorio
+
+```
+bus/<lib>/            transportes: i2c, pmbus, spi, mmio
+device/<lib>/         dispositivos: uno por chip o familia
+examples/reference/   aplicación de ejemplo, fuera de los paquetes
+test/toolchain/       chequeo del toolchain en la placa
+test/contract.c       control del contrato de dispositivos
+docker/               entorno de build
+build.sh              script de build
+docs/DESIGN.md        este documento
+PENDIENTES.md         estado y próximo paso
+```
+
+Cada librería tiene la misma forma:
+
+```
+<lib>/
+  include/<lib>.h     único header público
+  src/*.c             implementación
+  test/test_<lib>.c   pruebas de PC, solo si hay funciones puras
+  board/<lib>_check.c programa de prueba para la placa
+  VERSION             una línea: 0.1.0
+  DEPENDS             una librería por línea, en orden de link; puede estar vacío
+  CHANGELOG.md
+  LEEME.md            la API, cómo se prueba en la placa y cómo leer el resultado
+```
+
+## Build
+
+Todo se compila dentro de la imagen de `docker/`:
+
+```bash
+docker/run.sh ./build.sh <target> <lib>
+```
+
+- `<target>` es `x86_64` o `armv7`. `<lib>` es la ruta de la librería
+  (`bus/i2c`).
+- El script compila primero las dependencias de `DEPENDS`, en orden.
+- La salida va a `out/<target>/`: `include/`, `lib/lib<lib>.a` y `bin/`.
+- En los dos targets comprueba que `VERSION` coincida con las macros del
+  header y compila el header público solo, con `-std=gnu90 -pedantic`.
+- En `x86_64` compila con `-std=c99 -pedantic -Wall -Wextra -Wconversion
+  -Werror` y corre las pruebas de PC dos veces: con ASan y UBSan, y linkeadas
+  contra el `.a`.
+- En `armv7` compila con el GCC 4.8.3, corre las pruebas de PC bajo
+  `qemu-arm`, verifica `nm -u` y `readelf -A`, y deja en `bin/` el programa de
+  placa en dos versiones: dinámica y estática (`<lib>_check` y
+  `<lib>_check_static`), con sus sumas MD5 y SHA-256.
+- La versión lleva el commit: `<lib>_version()` devuelve `"0.1.0+<commit>"`.
+  El script pasa el commit con `-D`; fuera de git vale `unknown`.
+
+## Forma de una API de transporte
+
+Los tres transportes que hablan con el kernel (`i2c`, `spi`, `mmio`) se usan
+igual:
+
+- se abren por la ruta del dispositivo: `i2c_open("/dev/i2c-0", &bus)`,
+  `spi_open("/dev/spidev2.0", &spi)`,
+  `mmio_open("/dev/mem", 0xFF200000, 0x200000, &regs)`;
+- el handle es opaco y sale por el último parámetro;
+- toda función devuelve `0` o `-errno`, y en error no cambia sus salidas;
+- cada handle tiene un mutex recursivo, con `<lib>_lock` y `<lib>_unlock`
+  para armar secuencias;
+- el orden de los parámetros es siempre: handle, a quién, qué, salidas.
+
+Un transporte no tiene structs públicos que declare el que llama, ni `enum`,
+ni macros con argumentos.
+
+## Programas de placa
+
+- No escriben a ningún chip por defecto. Lo que escribe se pide con una opción
+  explícita, y el `LEEME.md` dice qué escribe y qué efecto tiene.
+- Imprimen líneas con un formato fijo y terminan con `RESULT: PASS|FAIL`.
+  El código de salida es 0 o 1.
+- Corren también los vectores de las pruebas de PC.
+- Se entregan en versión dinámica y estática, igual que `test/toolchain/`.

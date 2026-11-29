@@ -1,0 +1,20 @@
+# Librerías de drivers para las EVB
+
+Librerías estáticas en C99 para placas de evaluación con SoC Cyclone V y
+Linux 4.1: transportes (`i2c`, `pmbus`, `spi`, `mmio`) y un driver por chip.
+
+- [`ideas.md`](ideas.md): especificación y decisiones.
+- [`docs/DESIGN.md`](docs/DESIGN.md): estructura del repositorio y build.
+- [`PENDIENTES.md`](PENDIENTES.md): estado y próximo paso.
+
+## Compilar
+
+Hace falta Docker. La primera vez se arma la imagen con el GCC 4.8.3 del
+firmware:
+
+```bash
+docker/run.sh ./build.sh armv7 bus/i2c
+```
+
+Los binarios para la placa quedan en `out/armv7/bin/`. Cada librería explica
+en su `LEEME.md` cómo correr su prueba en la placa.

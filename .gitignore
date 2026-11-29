@@ -1,0 +1,8 @@
+# Salidas de compilación
+out/
+build/
+*.o
+*.a
+
+# Datasheets bajados para consulta
+datasheets/
