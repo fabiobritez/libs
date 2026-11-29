@@ -17,4 +17,6 @@ puede cambiar.
   `write_word`, `send_byte`, `recv_byte`, `read_block`.
 - Para herramientas: `i2c_set_tap`, `i2c_set_cutoff`.
 - `i2c_version` y las macros `I2C_VERSION_*`.
-- Programa de placa `i2c_check`, sin funciones de escritura.
+- Programa de placa `i2c_check`, sin funciones de escritura. Por defecto no
+  deja marca en ningún chip: las lecturas de bloque de más o de menos van
+  con `-o` y `-B`.

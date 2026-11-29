@@ -37,5 +37,9 @@ puede cambiar.
   solo toma como NACK `-EREMOTEIO`, `-EIO` y `-ENXIO`.
 - `pmbus_check -m`: queda una sola medición, block read con `max` mayor que
   la cuenta.
+- `pmbus_check`: en las líneas `SUMMARY` los códigos de error van sin
+  espacio (`-EREMOTEIO(121)`), como en `i2c_check`.
+- `LEEME.md`: `-m` sale de la secuencia normal y pasa a un apartado "solo con
+  acuerdo", con lo que deja marcado y cómo se borra.
 - Documentación: `poll_byte` paginado, `PAGE` sin PEC ignorada por el chip,
   `unlock` fallido después de una escritura, redondeo de límites, `nm -u`.

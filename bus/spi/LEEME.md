@@ -411,11 +411,19 @@ Con el firmware detenido, y solo con permiso. Hace falta root (o permiso
 sobre `/dev/spidev*`). Para ver el reloj de los DesignWare, `debugfs` montado
 (`mount -t debugfs none /sys/kernel/debug`; si no está, solo falta ese dato).
 
-1. Antes de empezar, que no haya procesos colgados sobre `spidev`:
+1. Antes de empezar, que no haya procesos colgados en el kernel:
 
    ```sh
-   ps | grep ' D '
+   grep -l 'State:.*(disk sleep)' /proc/[0-9]*/status
    ```
+
+   Tiene que no mostrar nada. Cada línea es un proceso en estado `D`; para
+   ver cuál es, `cat` de esa ruta con `status` cambiado por `cmdline`. Se lee
+   `/proc` directamente porque el `ps` de BusyBox muestra la columna `STAT`
+   o no según cómo se compiló (con `CONFIG_DESKTOP` el formato por defecto es
+   `PID USER TIME COMMAND`, sin estado). Si el `ps` de la placa la muestra
+   (`PID USER VSZ STAT COMMAND`), sirve también
+   `ps | grep ' D ' | grep -v grep`.
 
    Un proceso en estado `D` que usó un `spidev` tiene tomado el lock del
    nodo en el kernel. Ese lock no se interrumpe: hasta el `ioctl` de lectura
@@ -432,24 +440,40 @@ sobre `/dev/spidev*`). Para ver el reloj de los DesignWare, `debugfs` montado
 
    La salida tiene que coincidir con las sumas de `out/armv7/bin/`. Usar el
    dinámico si `toolchain_check` dinámico pasó; si no, `spi_check_static`.
-4. Sin tramas: primero sin opciones, después con `-m`.
+4. Sin opciones: no emite tramas ni escribe ningún modo.
 
    ```sh
-   ./spi_check    > spi_0.txt 2>&1; echo "exit=$?" >> spi_0.txt
-   ./spi_check -m > spi_m.txt 2>&1; echo "exit=$?" >> spi_m.txt
+   ./spi_check > spi_0.txt 2>&1; echo "exit=$?" >> spi_0.txt
    ```
 
-5. Solo si se sabe qué chip hay y con permiso: tramas con `-x`, un nodo por
-   vez. **En `spidev2.0`, la FPGA tiene que estar cargada antes de
-   cualquier `-x`.**
+5. Traer de vuelta `spi_0.txt`.
 
-   ```sh
-   ./spi_check -n /dev/spidev2.0 -x /dev/spidev2.0 -M 0 -w 1280 -w 1180 -w 1280 -w 1280 > spi_x2.txt 2>&1; echo "exit=$?" >> spi_x2.txt
-   ```
+#### Solo con acuerdo: `-m` y `-x`
 
-   Si se cuelga, no va a responder a Ctrl-C (ver «Altera» arriba): anotarlo
-   y reiniciar la placa.
-6. Traer de vuelta los `spi_*.txt`.
+Estas dos corridas cambian estado del kernel o escriben en un chip. No son
+parte de la prueba normal: se hacen solo si quien es responsable de la placa
+lo acordó, un nodo por vez, y cada una a su propio archivo.
+
+- **`-m`** cambia el modo (CPHA) de cada nodo y lo restaura. No emite
+  tramas, pero mientras dura el nodo queda en otro modo, y si el programa
+  muere en el medio (por ejemplo con `kill -9`) queda así.
+
+  ```sh
+  ./spi_check -m > spi_m.txt 2>&1; echo "exit=$?" >> spi_m.txt
+  ```
+
+- **`-x`** emite tramas: escribe en el chip que haya en ese chip select.
+  Solo si se sabe qué chip hay. **En `spidev2.0`, la FPGA tiene que estar
+  cargada antes de cualquier `-x`.**
+
+  ```sh
+  ./spi_check -n /dev/spidev2.0 -x /dev/spidev2.0 -M 0 -w 1280 -w 1180 -w 1280 -w 1280 > spi_x2.txt 2>&1; echo "exit=$?" >> spi_x2.txt
+  ```
+
+  Si se cuelga, no va a responder a Ctrl-C (ver «Altera» arriba): anotarlo
+  y reiniciar la placa.
+
+Traer de vuelta también esos archivos.
 
 ### Cómo leer el resultado
 

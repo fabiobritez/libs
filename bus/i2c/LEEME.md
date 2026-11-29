@@ -218,7 +218,7 @@ lectura). Todo lo que lee:
 | Dirección | Chip (tabla de la sección 6) | Qué lee |
 |---|---|---|
 | `0x1C` | MAX31730 | `0x50` (ID de fabricante), `0x51` (revisión), un receive byte, 16 bits en `0x50` |
-| `0x5C`, `0x5E`, `0x5F`, `0x62` | LTC2975 | `0xEF` `MFR_COMMON`; si no está ocupado, `0xE7` `MFR_SPECIAL_ID`, `0x98` `PMBUS_REVISION`, `0x7E` `STATUS_CML`; en el chip de referencia, además, `0xC0` `MFR_EIN` (block read) |
+| `0x5C`, `0x5E`, `0x5F`, `0x62` | LTC2975 | `0xEF` `MFR_COMMON`; si no está ocupado, `0xE7` `MFR_SPECIAL_ID`, `0x98` `PMBUS_REVISION`, `0x7E` `STATUS_CML`; en el primer LTC2975 identificado, además, `0xC0` `MFR_EIN` (block read de 12 bytes, exacto) |
 | `0x3E`, `0x3F` | SX1509B | `0x00` `RegInputDisableB` |
 | `0x44`, `0x46`, `0x47` | TPS6287 | `0x00` `VSET` |
 | `0x4D` | EMC2305 | `0xFD` (ID de producto), `0xFE` (fabricante), `0xFF` (revisión) |
@@ -253,10 +253,11 @@ que no tiene efectos.
 - en una EEPROM, la lectura suelta mueve el contador interno de dirección;
 - en un chip desconocido, la lectura suelta lee el registro que haya quedado
   apuntado, igual que `i2cdetect -r`;
-- en el LTC2975, leer `MFR_EIN` de más o de menos puede encender un bit de
-  `STATUS_CML` (y bajar `ALERTB`). Eso es justamente lo que se quiere medir.
-  Si pasa, el bit queda hasta un `CLEAR_FAULTS`, que este programa no manda.
-  Para evitarlo, usar `-i`.
+- solo con `-o` o `-B`: en el LTC2975, leer `MFR_EIN` de más o de menos
+  puede encender un bit de `STATUS_CML` (y bajar `ALERTB`). Eso es lo que se
+  quiere medir, pero el bit queda hasta un `CLEAR_FAULTS`, que este programa
+  no manda. **Sin esas opciones, la corrida no deja ninguna marca en un
+  chip**: el único block read es el de cuenta exacta.
 
 ### Qué prueba
 
@@ -285,17 +286,18 @@ que no tiene efectos.
 10. Con un chip de referencia (el primer LTC2975 o MAX31730 identificado; se
     omite con `-i`): `i2c_xfer` contra `i2c_read_word`, `rx` en el tap,
     lecturas repetidas, lectura con el bus ya tomado.
-11. Block read (solo LTC2975, `MFR_EIN`, 12 bytes). `STATUS_CML` se lee antes
-    y después de **cada** lectura:
-    - con `max` igual a la cuenta;
-    - con `max` 32 (lee de más);
-    - una lectura cruda de 33 bytes con `i2c_xfer`, que muestra qué manda el
-      chip después del último dato;
-    - con `max` 4 (`-EMSGSIZE`, salidas sin cambio);
-    - con `-B`, además `max` 255, con su tiempo.
+11. Block read de `MFR_EIN` (12 bytes) en el **primer LTC2975 identificado
+    del bus**, sea o no el chip de referencia (en el bus 0 el de referencia
+    es el MAX31730). Antes se vuelve a leer `MFR_COMMON`: si está ocupado, se
+    saltea. `STATUS_CML` se lee antes y después de **cada** lectura:
+    - por defecto, solo con `max` igual a la cuenta;
+    - con `-o`, además: `max` 32 (lee de más), una lectura cruda de 33 bytes
+      con `i2c_xfer` (muestra qué manda el chip después del último dato) y
+      `max` 4 (`-EMSGSIZE`, salidas sin cambio);
+    - con `-B`, además `max` 255, con su tiempo (también lee de más).
 
     Si `STATUS_CML` no vale 0 antes de una lectura, el resultado de esa
-    lectura es `INCONCLUSIVE`.
+    lectura es `INCONCLUSIVE`. Se omite con `-i`.
 12. 4 hilos haciendo 100 secuencias de dos lecturas bajo `i2c_lock`: ningún
     error, ningún valor distinto, y en el log del tap las dos lecturas de
     cada secuencia aparecen juntas. Antes se vuelve a leer `MFR_COMMON`: si
@@ -316,9 +318,10 @@ que no tiene efectos.
 | `-c N` | Timeouts seguidos antes de cortar un bus. Por defecto 3; `0` lo desactiva |
 | `-n N` | Vueltas de cada medición de tiempo. Por defecto 100 |
 | `-q` | Abre cada bus, lee `I2C_FUNCS`, prueba la segunda apertura y `lock`/`unlock`, y cierra. **No llama a ninguna función de transferencia**, ni siquiera a las que deberían rechazarse: no hay ningún byte en el bus |
-| `-i` | Sin identidad ni pruebas con un chip (referencia, block read, hilos). El escaneo sigue usando las lecturas seguras de la tabla |
+| `-i` | Sin identidad ni pruebas con un chip (referencia, block read, hilos; anula `-o` y `-B`). El escaneo sigue usando las lecturas seguras de la tabla |
 | `-l` | Sondea el rango del LTC2975 que no está en la tabla con `MFR_COMMON` (manda `0xEF`) |
-| `-B` | Agrega un block read de `MFR_EIN` con `max` 255, con su tiempo |
+| `-o` | Block reads de `MFR_EIN` de más (`max` 32 y 33 bytes crudos) y de menos (`max` 4). **Puede dejar un bit en `STATUS_CML` y `ALERTB` bajo** en el LTC2975 |
+| `-B` | Block read de `MFR_EIN` con `max` 255, con su tiempo. Lee de más: **puede dejar la misma marca** |
 
 ### Compilar
 
@@ -369,7 +372,7 @@ sobre `/dev/i2c-*`).
 | Qué se ve | Qué significa |
 |---|---|
 | `RESULT: PASS` y `exit=0` | La librería se comportó como dice este documento en todo lo que se pudo probar |
-| `RESULT: FAIL (nothing tested)` | No se pudo abrir ningún adaptador (sin `-q`): no se probó nada |
+| `RESULT: FAIL (nothing tested)` | No se pudo abrir ningún adaptador (con o sin `-q`): no se probó nada |
 | `Bus N ... absent (-ENOENT (2))` | No existe `/dev/i2c-N`. Es falla solo si se lo pidió con `-b` |
 | `open ... FAIL` con `-EACCES` | Falta permiso: correrlo como root |
 | `open ... FAIL` con `-EBUSY` | Otro programa que usa esta librería tiene el bus abierto |
@@ -384,6 +387,8 @@ sobre `/dev/i2c-*`).
 | `... MISMATCH` | En esa dirección hay otra cosa, o la identidad no es la del datasheet |
 | `MFR_COMMON ... BUSY` | El LTC2975 está ocupado (¿el firmware sigue corriendo?) |
 | `receive byte ... DIFFERS` | El MAX31730 no se comporta como dice su datasheet con receive byte |
+| `reads past or short of the count: not done (-o)` | Corrida por defecto: solo el block read exacto |
+| `block read: no LTC2975 identified` | No hay LTC2975 identificado en ese bus: el block read no se probó |
 | `STATUS_CML ... CHANGED` | Esa lectura de bloque le encendió un bit de falla al LTC2975: importa para `pmbus` |
 | `STATUS_CML ... INCONCLUSIVE` | `STATUS_CML` ya no valía 0 antes de esa lectura: no se puede saber si la lectura lo cambió |
 | `after the data: ...` | Lo que manda el LTC2975 después del último dato del bloque (¿PEC y después `0xFF`?) |
@@ -397,7 +402,7 @@ Las líneas `SUMMARY` tienen un formato fijo, para buscarlas con `grep
 '^SUMMARY'`:
 
 ```
-SUMMARY bus=0 state=ok funcs=0x0C7E0003 nack_errno=-EREMOTEIO(121) timeouts=0 cut=0 present=5 expected_missing=0 unknown=1 failed=0
+SUMMARY bus=0 state=ok funcs=0x0C7E0003 nack_errno=-EREMOTEIO(121) timeouts=0 cut=0 present=5 expected_missing=0 unknown=1 block_overread=NOT_MEASURED failed=0
 ```
 
 - `state`: `ok`, `quiet` (con `-q`), `absent` o `error` (no se pudo abrir).
@@ -407,4 +412,10 @@ SUMMARY bus=0 state=ok funcs=0x0C7E0003 nack_errno=-EREMOTEIO(121) timeouts=0 cu
 - `present`, `expected_missing`, `unknown`: direcciones que respondieron,
   chips de la tabla para ese bus que no respondieron (sin contar `0x5E`), y
   presentes que no están en la tabla. `NOT_MEASURED` si no hubo escaneo.
+- `block_overread`: lo que pasó con `STATUS_CML` en las lecturas de bloque de
+  más (`max` 32 y la cruda de 33 bytes con `-o`, `max` 255 con `-B`), en el
+  primer LTC2975 del bus. `CHANGED` si alguna encendió un bit, si no `ERROR`
+  si no se pudo leer `STATUS_CML`, si no `INCONCLUSIVE` si no valía 0 antes, y
+  si no `UNCHANGED`. `NOT_MEASURED` si no se pidió `-o` ni `-B`, o no hubo un
+  LTC2975 listo.
 - `failed`: checks fallidos en ese bus.

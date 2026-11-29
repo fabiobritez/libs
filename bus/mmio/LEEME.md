@@ -351,7 +351,7 @@ docker/run.sh ./build.sh armv7 bus/mmio
 ```
 
 Deja en `out/armv7/bin/` `mmio_check` (dinámico), `mmio_check_static` y las
-sumas `MD5SUMS` y `SHA256SUMS`.
+sumas `mmio_check.MD5SUMS` y `mmio_check.SHA256SUMS`.
 
 ### Correr
 
@@ -368,7 +368,7 @@ Hace falta root (para `/dev/mem`), y permiso para correrlo. Los pasos 1 a
    md5sum mmio_check mmio_check_static
    ```
 
-   La salida tiene que coincidir con `out/armv7/bin/MD5SUMS`. Usar el
+   La salida tiene que coincidir con `out/armv7/bin/mmio_check.MD5SUMS`. Usar el
    dinámico si `toolchain_check` dinámico pasó; si no, `mmio_check_static`.
 3. Sin acceder a ningún registro:
 
@@ -379,7 +379,7 @@ Hace falta root (para `/dev/mem`), y permiso para correrlo. Los pasos 1 a
 4. Solo con direcciones del diseño de la FPGA y con permiso, con el
    firmware detenido, una lectura por vez. Conviene mirar la salida en la
    consola mientras corre: si la placa se cuelga, `/tmp` se pierde con el
-   reinicio, y la última línea en pantalla (`read 0x... ...` sin resultado)
+   reinicio, y la última línea en pantalla (`read  0x... ...` sin resultado)
    dice qué acceso fue.
 
    ```sh
@@ -411,8 +411,8 @@ Hace falta root (para `/dev/mem`), y permiso para correrlo. Los pasos 1 a
 | `... FAIL` con `-EPERM` o `-EINVAL` | El kernel no deja mapear ese rango de `/dev/mem` (`CONFIG_STRICT_DEVMEM` o el rango reservado por un driver). Es el dato a traer |
 | `/proc/self/maps: N bytes ... mapped` | Tiene que ser `2097152` (2 MB): no se mapeó de más |
 | `... maps one page` | La ventana de 16 bytes ocupa una página, no 64 MB como la librería vieja |
-| `read 0xFF2..... = 0x........` | El valor leído. Comparar con lo esperado según el diseño (el ID del System ID, el estado de un PIO) |
-| `read 0xFF2..... ...` y nada más, o la placa colgada | Ese acceso no tuvo respuesta: no hay componente en esa dirección, la FPGA no está configurada o el bridge está en reset |
+| `read  0xFF2..... = 0x........` | El valor leído. Comparar con lo esperado según el diseño (el ID del System ID, el estado de un PIO) |
+| `read  0xFF2..... ...` y nada más, o la placa colgada | Ese acceso no tuvo respuesta: no hay componente en esa dirección, la FPGA no está configurada o el bridge está en reset |
 | `Bus error` (el proceso muere) | El bridge respondió con error a ese acceso (`SIGBUS`) |
 | `write 0xFF2.....: 0` | La escritura salió. Lo que hizo, lo dice la `-r` siguiente o el hardware |
 | `RESULT: FAIL (bad options)` | Opciones mal escritas, un número sin `0x`, o una dirección fuera del bridge o desalineada: la salida muestra el uso |

@@ -158,6 +158,7 @@ static struct {
 	int quiet;		/* -q: no transfer function at all */
 	int no_chips;		/* -i: no identity or chip tests */
 	int ltc_range;		/* -l: probe the LTC2975 range */
+	int block_more;		/* -o: block reads past and short of the count */
 	int long_block;		/* -B: block read with max 255 */
 } opt;
 
@@ -181,6 +182,7 @@ struct bus_state {
 	int cut;
 	unsigned to_addr;	/* last address that timed out */
 	int codes[16], counts[16], nc;
+	const char *overread;	/* SUMMARY block_overread, NULL: not measured */
 };
 
 struct ref {
@@ -693,7 +695,7 @@ static void scan(struct bus_state *s)
 
 /* --- identity ----------------------------------------------------------- */
 
-static void identity(struct bus_state *s, struct ref *ref)
+static void identity(struct bus_state *s, struct ref *ref, struct ref *ltc)
 {
 	unsigned a;
 	uint8_t b, rev, cml, mid;
@@ -732,6 +734,10 @@ static void identity(struct bus_state *s, struct ref *ref)
 			r = i2c_read_byte(s->bus, a, LTC_STATUS_CML, &cml);
 			if (!r)
 				printf("    0x%02X STATUS_CML 0x%02X\n", a, cml);
+			if (!ltc->addr && (id & 0xfff0) == 0x0220) {
+				ltc->addr = a;
+				ltc->chip = LTC2975;
+			}
 			if (!ref->addr && (id & 0xfff0) == 0x0220 && !r_rev) {
 				ref->addr = a;
 				ref->chip = LTC2975;
@@ -977,21 +983,35 @@ static void cml_before(struct cml *c)
 	c->r = i2c_read_byte(c->s->bus, c->addr, LTC_STATUS_CML, &c->before);
 }
 
-static void cml_after(struct cml *c, const char *step)
+/* Outcome of one step, in increasing order of weight for SUMMARY. */
+#define CML_UNCHANGED 0
+#define CML_INCONCLUSIVE 1
+#define CML_ERROR 2
+#define CML_CHANGED 3
+
+static const char *const cml_names[] = {
+	"UNCHANGED", "INCONCLUSIVE", "ERROR", "CHANGED"
+};
+
+static int cml_after(struct cml *c, const char *step)
 {
 	uint8_t after;
 	int r = i2c_read_byte(c->s->bus, c->addr, LTC_STATUS_CML, &after);
 	char str[32];
 
-	if (c->r || r)
+	if (c->r || r) {
 		printf("    %-16s STATUS_CML not readable (%s)\n", step,
 		       rstr(c->r ? c->r : r, str, sizeof(str)));
-	else if (c->before)
+		return CML_ERROR;
+	}
+	if (c->before) {
 		printf("    %-16s STATUS_CML 0x%02X -> 0x%02X: INCONCLUSIVE (not 0 before)\n",
 		       step, c->before, after);
-	else
-		printf("    %-16s STATUS_CML 0x%02X -> 0x%02X: %s\n", step,
-		       c->before, after, after ? "CHANGED" : "unchanged");
+		return CML_INCONCLUSIVE;
+	}
+	printf("    %-16s STATUS_CML 0x%02X -> 0x%02X: %s\n", step, c->before,
+	       after, after ? "CHANGED" : "unchanged");
+	return after ? CML_CHANGED : CML_UNCHANGED;
 }
 
 static void test_block(struct bus_state *s, const struct ref *ref)
@@ -1000,8 +1020,16 @@ static void test_block(struct bus_state *s, const struct ref *ref)
 	size_t len, i, n;
 	struct cml c;
 	struct timespec t0, t1;
-	int r, unchanged;
+	int r, unchanged, over = -1, k;
+	uint8_t common;
 	char str[32];
+
+	r = i2c_read_byte(s->bus, ref->addr, LTC_MFR_COMMON, &common);
+	if (r || !(common & LTC_COMMON_NOT_BUSY)) {
+		printf("  block read: skipped, LTC2975 at 0x%02X busy or unreadable (MFR_COMMON %s 0x%02X)\n",
+		       ref->addr, rstr(r, str, sizeof(str)), r ? 0 : common);
+		return;
+	}
 
 	c.s = s;
 	c.addr = ref->addr;
@@ -1017,15 +1045,24 @@ static void test_block(struct bus_state *s, const struct ref *ref)
 	cml_after(&c, "max = count");
 	check("block read with max = count", r == 0 && len == LTC_MFR_EIN_LEN);
 
+	if (!opt.block_more && !opt.long_block) {
+		printf("    reads past or short of the count: not done (-o)\n");
+		return;
+	}
+	if (!opt.block_more)
+		goto long_block;
+
 	cml_before(&c);
 	r = i2c_read_block(s->bus, ref->addr, LTC_MFR_EIN, buf, 32, &len);
-	cml_after(&c, "max 32 (more)");
+	k = cml_after(&c, "max 32 (more)");
+	over = k > over ? k : over;
 	check("block read with max > count", r == 0 && len == LTC_MFR_EIN_LEN);
 
 	cml_before(&c);
 	memset(raw, SENTINEL, sizeof(raw));
 	r = i2c_xfer(s->bus, ref->addr, &tx, 1, raw, sizeof(raw));
-	cml_after(&c, "raw 33 bytes");
+	k = cml_after(&c, "raw 33 bytes");
+	over = k > over ? k : over;
 	printf("    raw read of 33 bytes: %s\n", rstr(r, str, sizeof(str)));
 	if (!r) {
 		n = 1 + (size_t)raw[0];
@@ -1050,15 +1087,20 @@ static void test_block(struct bus_state *s, const struct ref *ref)
 	check("block read with max < count gives -EMSGSIZE", r == -EMSGSIZE);
 	check("... with outputs unchanged", unchanged);
 
-	if (!opt.long_block)
-		return;
-	cml_before(&c);
+long_block:
+	if (opt.long_block) {
+		cml_before(&c);
 	now(&t0);
-	r = i2c_read_block(s->bus, ref->addr, LTC_MFR_EIN, buf, 255, &len);
-	now(&t1);
-	cml_after(&c, "max 255 (-B)");
-	printf("    max 255: %s, len %u, %ld us\n", rstr(r, str, sizeof(str)),
-	       r ? 0 : (unsigned)len, us_between(&t0, &t1));
+		r = i2c_read_block(s->bus, ref->addr, LTC_MFR_EIN, buf, 255, &len);
+		now(&t1);
+		k = cml_after(&c, "max 255 (-B)");
+		over = k > over ? k : over;
+		printf("    max 255: %s, len %u, %ld us\n",
+		       rstr(r, str, sizeof(str)), r ? 0 : (unsigned)len,
+		       us_between(&t0, &t1));
+	}
+	if (over >= 0)
+		s->overread = cml_names[over];
 }
 
 static void test_ref(struct bus_state *s, const struct ref *ref)
@@ -1100,11 +1142,6 @@ static void test_ref(struct bus_state *s, const struct ref *ref)
 		check("read_word with the bus already held",
 		      r == 0 && word == ref->word);
 	}
-
-	if (ref->chip == LTC2975)
-		test_block(s, ref);
-	else
-		printf("  block read: needs an LTC2975 on this bus, not tested\n");
 
 	test_threads(s, ref);
 }
@@ -1250,7 +1287,8 @@ static void summary(const struct bus_state *s, const char *state,
 	} else {
 		printf(" timeouts=NOT_MEASURED cut=0 present=NOT_MEASURED expected_missing=NOT_MEASURED unknown=NOT_MEASURED");
 	}
-	printf(" failed=%d\n", failed);
+	printf(" block_overread=%s failed=%d\n",
+	       s->overread ? s->overread : "NOT_MEASURED", failed);
 }
 
 static struct bus_state states[BUS_MAX];
@@ -1261,7 +1299,7 @@ static unsigned long sum_funcs[BUS_MAX];
 static void run_bus(unsigned n)
 {
 	struct bus_state *s = &states[n];
-	struct ref ref;
+	struct ref ref, ltc;
 	struct timespec t0, t1;
 	unsigned long funcs = 0;
 	int r, fr, failed0 = failures;
@@ -1270,6 +1308,7 @@ static void run_bus(unsigned n)
 
 	memset(s, 0, sizeof(*s));
 	memset(&ref, 0, sizeof(ref));
+	memset(&ltc, 0, sizeof(ltc));
 	s->n = n;
 	snprintf(s->path, sizeof(s->path), "/dev/i2c-%u", n);
 	printf("\nBus %u: %s\n", n, s->path);
@@ -1309,12 +1348,17 @@ static void run_bus(unsigned n)
 			test_cut(s);
 		} else {
 			if (!opt.no_chips)
-				identity(s, &ref);
+				identity(s, &ref, &ltc);
 			test_nack(s);
 			if (ref.addr)
 				test_ref(s, &ref);
 			else if (!opt.no_chips)
 				printf("  no LTC2975 or MAX31730 on this bus: tests with a chip skipped\n");
+			/* The first LTC2975, whatever the reference chip is. */
+			if (ltc.addr)
+				test_block(s, &ltc);
+			else if (!opt.no_chips)
+				printf("  block read: no LTC2975 identified on this bus, not tested\n");
 			timing(s, &ref);
 		}
 	}
@@ -1335,7 +1379,7 @@ out:
 
 static void usage(const char *argv0)
 {
-	printf("usage: %s [-b bus]... [-r first-last] [-c n] [-n rounds] [-q] [-i] [-l] [-B]\n"
+	printf("usage: %s [-b bus]... [-r first-last] [-c n] [-n rounds] [-q] [-i] [-l] [-o] [-B]\n"
 	       "  -b bus    only this bus (0-%d); repeat for several. Default 0-3\n"
 	       "  -r a-b    scan range, hex, within %02x-%02x (the default)\n"
 	       "  -c n      timeouts in a row before a bus is cut. Default %d; 0 disables\n"
@@ -1343,7 +1387,8 @@ static void usage(const char *argv0)
 	       "  -q        open, I2C_FUNCS and the lock only: no transfer function\n"
 	       "  -i        no identity reads and no tests with a chip\n"
 	       "  -l        probe the LTC2975 range %02x-%02x with a read of MFR_COMMON (0x%02x)\n"
-	       "  -B        also a block read with max 255, timed\n",
+	       "  -o        block reads past and short of the count (may set STATUS_CML)\n"
+	       "  -B        a block read with max 255, timed (may set STATUS_CML)\n",
 	       argv0, BUS_MAX - 1, SCAN_FIRST, SCAN_LAST, CUTOFF_DEFAULT,
 	       ROUNDS_DEFAULT, LTC_RANGE_FIRST, LTC_RANGE_LAST, LTC_MFR_COMMON);
 }
@@ -1359,7 +1404,7 @@ static int parse(int argc, char **argv)
 	opt.cutoff = CUTOFF_DEFAULT;
 	opt.rounds = ROUNDS_DEFAULT;
 
-	while ((c = getopt(argc, argv, "b:r:c:n:qilBh")) != -1) {
+	while ((c = getopt(argc, argv, "b:r:c:n:qiloBh")) != -1) {
 		switch (c) {
 		case 'b':
 			v = strtoul(optarg, &end, 10);
@@ -1399,6 +1444,9 @@ static int parse(int argc, char **argv)
 		case 'l':
 			opt.ltc_range = 1;
 			break;
+		case 'o':
+			opt.block_more = 1;
+			break;
 		case 'B':
 			opt.long_block = 1;
 			break;
@@ -1430,10 +1478,11 @@ int main(int argc, char **argv)
 	for (n = 0; n < BUS_MAX; n++)
 		if (opt.buses & (1u << n))
 			printf(" %u", n);
-	printf(", range 0x%02X-0x%02X, cutoff %u, rounds %u%s%s%s%s\n",
+	printf(", range 0x%02X-0x%02X, cutoff %u, rounds %u%s%s%s%s%s\n",
 	       opt.first, opt.last, opt.cutoff, opt.rounds,
 	       opt.quiet ? ", -q" : "", opt.no_chips ? ", -i" : "",
-	       opt.ltc_range ? ", -l" : "", opt.long_block ? ", -B" : "");
+	       opt.ltc_range ? ", -l" : "", opt.block_more ? ", -o" : "",
+	       opt.long_block ? ", -B" : "");
 	printf("built with GCC %s\n", __VERSION__);
 
 	no_hardware();
@@ -1447,7 +1496,7 @@ int main(int argc, char **argv)
 			summary(&states[n], summaries[n], sum_funcs_r[n],
 				sum_funcs[n], sum_failed[n]);
 
-	if (!opt.quiet && !opened) {
+	if (!opened) {
 		printf("\nRESULT: FAIL (nothing tested)\n");
 		return 1;
 	}

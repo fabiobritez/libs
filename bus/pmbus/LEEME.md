@@ -437,16 +437,30 @@ direcciones están libres: `0x30` tiene que estar vacía, si no, usar `-n`).
    ./pmbus_check -p > pmbus_p.txt   2>&1; echo "exit=$?" >> pmbus_p.txt
    ```
 
-   La medición de block read de más, sabiendo que puede dejar un bit en
-   `STATUS_CML` de ese chip:
-
-   ```sh
-   ./pmbus_check -m -a 5c > pmbus_m.txt 2>&1; echo "exit=$?" >> pmbus_m.txt
-   ```
-
    La salida se escribe línea por línea: si hay que cortar con Ctrl-C, el
    archivo queda con lo que alcanzó a hacer (y `PAGE` se restaura).
 4. Traer los `pmbus_*.txt`.
+
+### Solo con acuerdo: `-m`
+
+`-m` no es parte de la secuencia normal. Hace un block read de `MFR_EIN` con
+`max` mayor que la cuenta, que PMBus considera una falla de comunicación. Lo
+que puede dejar marcado en ese chip:
+
+- un bit **pegajoso** de `STATUS_CML` (el programa dice cuál: `cml_overread=`
+  en `SUMMARY`), con el resumen correspondiente en `STATUS_BYTE` y
+  `STATUS_WORD`;
+- `ALERTB` en bajo, que ve cualquier host o supervisor que mire esa línea.
+
+No se borra solo. Según el datasheet, se borra con `CLEAR_FAULTS` (comando
+`0x03`), que **es una escritura** y además borra los `MFR_*_PEAK` y
+`MFR_*_MIN` del chip, o con un ciclo de alimentación del chip. El programa no
+hace ninguna de las dos cosas. Correrlo solo con acuerdo del responsable de la
+placa, sobre un chip (`-a`), sabiendo quién y cómo va a borrar la marca:
+
+```sh
+./pmbus_check -m -a 5c > pmbus_m.txt 2>&1; echo "exit=$?" >> pmbus_m.txt
+```
 
 ### Cómo leer el resultado
 
@@ -464,7 +478,7 @@ direcciones están libres: `0x30` tiene que estar vacía, si no, usar `-n`).
 | `state=not_ltc2975` | `MFR_SPECIAL_ID` no es el del LTC2975. Mirar los bytes crudos que se imprimen: si el bus trae `26 02` (LSB primero) la librería está mal; si trae otra cosa, hay otro chip en esa dirección |
 | `0x30 answers` | Hay algo en la dirección de NACK: repetir con `-n` y otra dirección ausente |
 | `i2c_recv_byte gives ...: UNEXPECTED` | La dirección ausente dio un código que no es de NACK (`-ETIMEDOUT`: bus trabado): es el dato a mirar |
-| `SUMMARY bus=0 nack_errno=...` | El `errno` de un NACK en ese adaptador (lo esperado en DesignWare: `-EREMOTEIO (121)`) |
+| `SUMMARY bus=0 nack_errno=...` | El `errno` de un NACK en ese adaptador (lo esperado en DesignWare: `-EREMOTEIO(121)`). En las líneas `SUMMARY` los códigos van sin espacio, como en `i2c_check`: cada campo es `clave=valor` |
 | `write_byte ... exact bytes` FAIL | La trama de escritura no es la esperada: se imprimen los bytes del tap. Grave |
 | `pec_en=1` | El chip exige PEC: con `-p`, las escrituras de `PAGE` sin PEC se saltean (`every PAGE write without PEC is SKIPPED`) |
 | `... with PEC` FAIL con `-EBADMSG` | El PEC que manda el chip no coincide con el calculado: ruido en el bus o un error de la librería; traer la salida |

@@ -138,6 +138,16 @@ static const char *rstr(int r, char *buf, size_t size)
 	return buf;
 }
 
+/* "-EREMOTEIO(121)": the SUMMARY form, without spaces, like i2c_check. */
+static const char *sstr(int r, char *buf, size_t size)
+{
+	if (r >= 0)
+		snprintf(buf, size, "%d", r);
+	else
+		snprintf(buf, size, "-%s(%d)", ename(r), -r);
+	return buf;
+}
+
 static long ms_between(const struct timespec *a, const struct timespec *b)
 {
 	return (long)(b->tv_sec - a->tv_sec) * 1000L +
@@ -1404,7 +1414,7 @@ static void summary(const struct chip *c)
 	else
 		printf(" special_id=NOT_READ");
 	if (!strcmp(c->state, "absent"))
-		printf(" errno=%s", rstr(c->nack, s, sizeof(s)));
+		printf(" errno=%s", sstr(c->nack, s, sizeof(s)));
 	if (c->pec_en < 0)
 		printf(" pec_en=NOT_READ");
 	else
@@ -1607,7 +1617,7 @@ int main(int argc, char **argv)
 		if (chips[i].state)
 			summary(&chips[i]);
 	printf("SUMMARY bus=%u nack_errno=%s write_frames=%s\n", opt.bus,
-	       nack_measured ? rstr(nack_measured, s, sizeof(s)) : "NOT_MEASURED",
+	       nack_measured ? sstr(nack_measured, s, sizeof(s)) : "NOT_MEASURED",
 	       nack_absent ? "tested" : "NOT_TESTED");
 
 	for (i = 0; i < opt.n_addrs; i++)
