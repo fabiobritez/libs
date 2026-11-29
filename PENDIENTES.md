@@ -11,7 +11,7 @@ Estado al 2026-11-29.
 | `bus/spi` 0.1.0 | listo | hecha y aplicada | **pendiente** |
 | `bus/mmio` 0.1.0 | listo | hecha y aplicada | **pendiente** |
 | `bus/pmbus` 0.1.0 | listo | hecha y aplicada | **pendiente** |
-| `device/ltc297x` | pendiente | | |
+| `device/ltc297x` | tabla de registros lista (`device/ltc297x/REGISTROS.md`); driver pendiente | tabla revisada contra el PDF | |
 | `device/max31730` | pendiente | | |
 | `device/tps6287` | pendiente | | |
 | SX1509B, EMC2305, Si5351, AD5593R, ADS7953 | pendiente | | |
@@ -56,6 +56,12 @@ La guía completa, con el orden y los comandos, está en
 
 ## Preguntas abiertas
 
+- **LTC2975**: las preguntas sobre la configuración del firmware y las
+  discrepancias con `ideas.md` están en la sección 10 de
+  [`device/ltc297x/REGISTROS.md`](device/ltc297x/REGISTROS.md). Hay que
+  responderlas antes de escribir la capa funcional.
+- **LTC2972**: falta el datasheet oficial; la sección 11 de esa tabla está
+  sin confirmar.
 - Sección 8 de `ideas.md`: faltan dos tramos del texto original (marcados
   con `TODO`).
 - Confirmar con el equipo de firmware la salida de
