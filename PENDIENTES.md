@@ -6,20 +6,43 @@ Estado al 2026-11-29.
 
 | Pieza | Código | Revisión | Prueba en la placa |
 |---|---|---|---|
-| `test/toolchain` | listo | — | **pendiente** |
-| `bus/i2c` 0.1.0 | listo | hecha y aplicada | **pendiente** |
-| `bus/spi` 0.1.0 | listo | hecha y aplicada | **pendiente** |
-| `bus/mmio` 0.1.0 | listo | hecha y aplicada | **pendiente** |
-| `bus/pmbus` 0.1.0 | listo | hecha y aplicada | **pendiente** |
+| `test/toolchain` | listo | — | pasó (otra placa) |
+| `bus/i2c` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
+| `bus/spi` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
+| `bus/mmio` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
+| `bus/pmbus` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `device/ltc297x` | tabla de registros lista, LTC2975 y LTC2972 (`device/ltc297x/REGISTROS.md`); driver pendiente | tabla revisada contra los dos PDF | |
 | `device/max31730` | pendiente | | |
 | `device/tps6287` | pendiente | | |
 | SX1509B, EMC2305, Si5351, AD5593R, ADS7953 | pendiente | | |
 
-Ningún camino que toca un bus corrió todavía: en el PC solo se probaron las
-funciones puras, los caminos de error y `mmio` sobre un archivo.
+## Resultado en la placa (2026-11-29)
 
-## Próximo paso: pruebas en la placa
+Los cuatro transportes corrieron sobre hardware, en una placa distinta de la
+de referencia, con los binarios de `prebuilt/armv7/`. El
+resultado lo informó quien corrió las pruebas; **las salidas (`.txt`) todavía
+no están en este repositorio ni las vio quien mantiene este documento**.
+
+| Qué se quería saber | Resultado informado |
+|---|---|
+| ¿Arrancan los binarios del GCC 4.8.3? | Sí, con link dinámico |
+| ¿El código del GCC 4.8.3 calcula igual que en el PC? | Sí: CRC-8, PEC y los 65536 códigos L11 y L16 |
+| `errno` de NACK | DesignWare `-EREMOTEIO` (121), OpenCores `-EIO` (5) |
+| Contrato (`0` o `-errno`, salidas sin cambio en error) | Se cumple en tres buses I2C y tres nodos SPI |
+| Exclusión entre hilos y segunda apertura | Los hilos no se pisan; la segunda apertura da `-EBUSY` |
+| PMBus con un LTC2975 real | PEC, `PAGE` y block read de largo exacto bien; cuatro hilos con páginas distintas sin cruces |
+| Chip I2C que no es PMBus | MAX31730: lecturas de byte y de palabra, y prueba con hilos |
+| `mmio` sobre `0xFF200000` | Mapea 2 MB |
+
+Sin informar todavía:
+
+- la medición de lectura de más (`i2c_check -b 0 -o`, campo
+  `block_overread=`);
+- el valor de `pec_en` de cada LTC2975 (`SUMMARY` de `pmbus_check`);
+- qué chips encontró cada bus, y la dirección del tercer LTC2975;
+- ninguna prueba de SPI con tramas ni de `mmio` con accesos.
+
+## Cómo se corren las pruebas en la placa
 
 La guía completa, con el orden y los comandos, está en
 [`docs/PRUEBA_EN_PLACA.md`](docs/PRUEBA_EN_PLACA.md). En resumen:
@@ -33,8 +56,11 @@ La guía completa, con el orden y los comandos, está en
 
 ## Qué se decide con cada resultado
 
-- **`errno` de NACK** en DesignWare y en OpenCores (`SUMMARY ... nack_errno=`
-  de `i2c_check`): decide si `i2c` ofrece una función "fue NACK".
+- **`errno` de NACK**: medido, y es distinto en cada adaptador (`-EREMOTEIO`
+  en DesignWare, `-EIO` en OpenCores). Queda por decidir si `i2c` ofrece una
+  función "fue NACK". Ojo: en OpenCores `-EIO` es también el código de
+  cualquier otro error del adaptador, así que ahí no se puede distinguir un
+  NACK de un arbitraje perdido.
 - **Block read de `1 + max`**: si leer de más enciende `STATUS_CML` en el
   LTC2975, hay que revisar esa decisión de la sección 3 de `ideas.md`. Se
   mide con `i2c_check -b 0 -o` (campo `block_overread=`), que no está en la
