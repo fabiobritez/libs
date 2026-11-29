@@ -20,4 +20,6 @@ puede cambiar.
   nodo, palabras de 8 bits, hasta 4096 bytes; `tx` o `rx` pueden ser `NULL`.
 - `spi_version` y las macros `SPI_VERSION_*`.
 - Programa de placa `spi_check`: sin opciones no emite tramas ni escribe
-  modos; `-x` exige `-M` y muestra la respuesta sin validarla.
+  modos; `-x` exige `-M` y muestra la respuesta sin validarla. Termina con
+  una línea `SUMMARY` por nodo, y da `RESULT: FAIL (nothing tested)` si no
+  pudo abrir ningún nodo.

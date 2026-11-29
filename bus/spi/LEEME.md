@@ -331,6 +331,9 @@ Qué hace sin opciones:
      (`-EPERM`), `close` con el handle tomado (`-EBUSY`, sin cerrar);
    - 4 hilos haciendo 1000 secciones bajo `spi_lock`: nunca dos adentro a
      la vez.
+5. Al final, una línea `SUMMARY` por nodo (ver abajo). Si no se pudo abrir
+   ningún nodo, el resultado es `RESULT: FAIL (nothing tested)`: un `PASS`
+   nunca quiere decir "no probé nada".
 
 Con `-m` (sin tramas): en cada nodo cambia CPHA, lo lee de vuelta, cierra,
 mira si el cambio persiste, y restaura el modo original. En los DesignWare
@@ -452,8 +455,9 @@ sobre `/dev/spidev*`). Para ver el reloj de los DesignWare, `debugfs` montado
 
 | Qué se ve | Qué significa |
 |---|---|
-| `RESULT: PASS` y `exit=0` | La librería se comportó como dice este documento en todo lo que se pudo probar. Con `-x`, **no** dice nada de lo que respondió el chip |
-| `Node ... absent (-ENOENT (2))` | No existe ese nodo. No es falla |
+| `RESULT: PASS` y `exit=0` | Se abrió al menos un nodo y la librería se comportó como dice este documento en todo lo que se pudo probar. Con `-x`, **no** dice nada de lo que respondió el chip |
+| `RESULT: FAIL (nothing tested)` | No se pudo abrir ningún nodo (todos ausentes o con error): no se probó nada contra el hardware |
+| `Node ... absent (-ENOENT (2))` | No existe ese nodo. No es falla por sí solo, pero si faltan todos el resultado es `nothing tested` |
 | `open ... FAIL` con `-EACCES` | Falta permiso: correrlo como root |
 | `open ... FAIL` con `-ENOTTY` | El nodo existe pero no es `spidev` |
 | `open ... FAIL` con `-EBUSY` | Otro programa con esta librería tiene el nodo abierto (¿el firmware?) |
@@ -474,6 +478,22 @@ sobre `/dev/spidev*`). Para ver el reloj de los DesignWare, `debugfs` montado
 | `-x`: un `frame` con error | El código del kernel, sin cambios; las demás tramas no se mandan |
 | Algún `FAIL` en las pruebas | La librería no cumple lo que promete: traer la salida completa |
 | `RESULT: FAIL (bad options)` | Opciones mal escritas (también `-x` sin `-M`); la salida muestra el uso |
+
+Las líneas `SUMMARY` tienen un formato fijo, para buscarlas con `grep
+'^SUMMARY'`:
+
+```
+SUMMARY node=/dev/spidev0.0 state=present mode=1 flags=0x0 bits=8 lsb_first=0 max_hz=1000000 failed=0
+SUMMARY node=/dev/spidev2.0 state=absent mode=none bits=none lsb_first=none max_hz=none failed=0
+```
+
+| Campo | Valor |
+|---|---|
+| `node` | Ruta del nodo |
+| `state` | `present` (se abrió), `absent` (no existe) o `error` (existe pero `spi_open` falló: ver la línea `open:` del nodo) |
+| `mode`, `flags` | Modo SPI (0 a 3) y los demás bits de modo en hexadecimal (`0x4` es `CS_HIGH`), leídos del kernel al abrir, antes de cualquier prueba. `none` si no se abrió; `error(...)` si no se pudo leer |
+| `bits`, `lsb_first`, `max_hz` | Bits por palabra (0 quiere decir 8), orden de bits y velocidad del nodo, también leídos al abrir |
+| `failed` | Comprobaciones que fallaron en ese nodo |
 
 ## Riesgos y qué medir en la placa
 

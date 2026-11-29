@@ -6,33 +6,59 @@ Estado al 2026-11-29.
 
 | Pieza | Código | Revisión | Prueba en la placa |
 |---|---|---|---|
-| `test/toolchain` | listo | — | **pendiente**: correr y traer `check_dyn.txt` y `check_static.txt` |
-| `bus/i2c` | en desarrollo | pendiente | pendiente |
-| `bus/spi` | pendiente | pendiente | pendiente |
-| `bus/mmio` | pendiente | pendiente | pendiente |
-| `bus/pmbus` | pendiente (después de `i2c`) | pendiente | pendiente |
+| `test/toolchain` | listo | — | **pendiente** |
+| `bus/i2c` 0.1.0 | listo | hecha y aplicada | **pendiente** |
+| `bus/spi` 0.1.0 | listo | hecha y aplicada | **pendiente** |
+| `bus/mmio` 0.1.0 | listo | hecha y aplicada | **pendiente** |
+| `bus/pmbus` 0.1.0 | listo | en curso | pendiente |
 | `device/ltc297x` | pendiente | | |
 | `device/max31730` | pendiente | | |
 | `device/tps6287` | pendiente | | |
 | SX1509B, EMC2305, Si5351, AD5593R, ADS7953 | pendiente | | |
 
-## Próximo paso
+Ningún camino que toca un bus corrió todavía: en el PC solo se probaron las
+funciones puras, los caminos de error y `mmio` sobre un archivo.
 
-1. Terminar y revisar los cuatro transportes.
-2. Correr en la placa, en este orden: `toolchain_check`, `i2c_check`,
-   `mmio_check`, `spi_check`, `pmbus_check`.
-3. Con el `errno` de NACK medido, decidir si `i2c` ofrece una función
-   "fue NACK".
-4. Primer dispositivo: `ltc297x` con el LTC2975.
+## Próximo paso: pruebas en la placa
+
+En este orden. Cada `LEEME.md` dice cómo correr la prueba y cómo leerla.
+
+1. `test/toolchain`: dice si los binarios van dinámicos o estáticos.
+2. `bus/i2c`: primero `i2c_check -q`, después un bus por vez con `-b N`.
+3. `bus/mmio`: sin opciones no toca la FPGA.
+4. `bus/spi`: sin opciones no emite tramas.
+5. `bus/pmbus`: sin opciones no escribe nada; con la opción de páginas
+   escribe solo `PAGE`.
+
+## Qué se decide con cada resultado
+
+- **`errno` de NACK** en DesignWare y en OpenCores (`SUMMARY ... nack_errno=`
+  de `i2c_check`): decide si `i2c` ofrece una función "fue NACK".
+- **Block read de `1 + max`**: si leer de más enciende `STATUS_CML` en el
+  LTC2975, hay que revisar esa decisión de la sección 3 de `ideas.md`.
+- **Dirección del LTC2975 C**: `0x62` o `0x5E`.
+- **Chip select del DesignWare en modo 0**: si sube entre bytes, `spi`
+  necesita palabras de 16 bits para el ADS7953.
+
+## Antes de la 1.0.0 de cada transporte
+
+- `i2c`: los cuatro requisitos de la sección 3 de `ideas.md`.
+- `mmio`: confirmar que `mmio_update32` se queda (escribe siempre, y es
+  peligrosa en registros que se borran escribiendo 1).
+- `spi`: saber en qué nodo va el ADS7953; decidir si hacen falta velocidad
+  por handle y palabras de 16 bits.
+- Tap y corte en `spi` y `mmio`: hoy solo los tiene `i2c`. Se agregan si
+  `board_debug` los necesita.
+- Paquete `.tar.gz` por target (sección 7): `build.sh` todavía no lo arma.
 
 ## Preguntas abiertas
 
 - Sección 8 de `ideas.md`: faltan dos tramos del texto original (marcados
   con `TODO`).
-- Dirección del LTC2975 C: `0x62` según la tabla, `0x5E` según el emulador
-  del firmware.
 - Confirmar con el equipo de firmware la salida de
   `arm-linux-gnueabihf-gcc -v` y sus flags de compilación.
-- Faltan los datasheets de EMC2305 y Si5351.
+- Faltan los datasheets de EMC2305 y Si5351 en el repositorio de datasheets
+  (para `i2c_check` se consultaron los del fabricante).
 - Lenguaje de `board_debug` (C o Go): se decide con una prueba de concepto de
   cada uno.
+- El link con el GCC 10.5 de crosstool-ng y la prueba con cgo no se hicieron.

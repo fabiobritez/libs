@@ -12,8 +12,9 @@
  * -x sends the frames given on the command line to one node, in the mode
  * given with -M. What comes back is printed, never checked.
  *
- * Exit status: 0 if every check passed, 1 otherwise. Lines marked "ok" or
- * "FAIL" are checks; everything else is a report.
+ * Exit status: 0 if every check passed, 1 otherwise, also when no node
+ * could be opened. Lines marked "ok" or "FAIL" are checks; everything else
+ * is a report. SUMMARY lines have a fixed format, one per node, for grep.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -184,6 +185,15 @@ struct cfg {
 	__u8 bits;
 	__u32 speed;
 };
+
+/* What the SUMMARY line of each node shows. */
+static struct node_sum {
+	const char *state;	/* present, absent, error */
+	struct cfg cfg;
+	int have_cfg;
+	int failed;
+} sums[NODE_MAX];
+static unsigned opened;
 
 /*
  * Independent of the library on purpose: it shows what the kernel holds,
@@ -726,16 +736,16 @@ static void transfers(const char *path, struct spi *dev)
 
 /* --- per node ------------------------------------------------------------ */
 
-static void run_node(const char *path)
+static void run_node(const char *path, struct node_sum *sum)
 {
 	struct spi *dev = NULL;
-	struct cfg c;
 	int r;
 	char str[32];
 
 	printf("\nNode %s\n", path);
 	r = spi_open(path, &dev);
 	if (r == -ENOENT || r == -ENODEV || r == -ENXIO) {
+		sum->state = "absent";
 		printf("  absent (%s)\n", rstr(r, str, sizeof(str)));
 		if (opt.xnode && !strcmp(opt.xnode, path))
 			check("node given with -x is present", 0);
@@ -743,14 +753,18 @@ static void run_node(const char *path)
 	}
 	check("open", r == 0);
 	if (r) {
+		sum->state = "error";
 		printf("  open: %s%s\n", rstr(r, str, sizeof(str)),
 		       r == -EACCES ? " (run it as root)" : "");
 		return;
 	}
+	sum->state = "present";
+	opened++;
 
 	print_controller(path);
-	read_cfg(path, &c);
-	print_cfg(path, &c);
+	read_cfg(path, &sum->cfg);
+	sum->have_cfg = 1;
+	print_cfg(path, &sum->cfg);
 
 	if (!test_no_frame(path, dev))
 		return;
@@ -763,6 +777,26 @@ static void run_node(const char *path)
 
 	if (opt.mode_trip)
 		mode_round_trip(path);
+}
+
+/* Configuration as read when the node was opened, before any test. */
+static void summary(const char *path, const struct node_sum *sum)
+{
+	const struct cfg *c = &sum->cfg;
+	char str[32];
+
+	printf("SUMMARY node=%s state=%s", path, sum->state);
+	if (!sum->have_cfg)
+		printf(" mode=none bits=none lsb_first=none max_hz=none");
+	else if (c->err)
+		printf(" mode=error(%s) bits=none lsb_first=none max_hz=none",
+		       rstr(c->err, str, sizeof(str)));
+	else
+		printf(" mode=%u flags=0x%X bits=%u lsb_first=%u max_hz=%lu",
+		       (unsigned)(c->mode & 3), (unsigned)c->mode & ~3u,
+		       (unsigned)c->bits, (unsigned)c->lsb,
+		       (unsigned long)c->speed);
+	printf(" failed=%d\n", sum->failed);
 }
 
 /* --- main --------------------------------------------------------------- */
@@ -956,9 +990,21 @@ int main(int argc, char **argv)
 	print_dw_clock();
 
 	no_hardware();
-	for (n = 0; n < opt.n_nodes; n++)
-		run_node(opt.nodes[n]);
+	for (n = 0; n < opt.n_nodes; n++) {
+		int before = failures;
 
+		run_node(opt.nodes[n], &sums[n]);
+		sums[n].failed = failures - before;
+	}
+
+	printf("\n");
+	for (n = 0; n < opt.n_nodes; n++)
+		summary(opt.nodes[n], &sums[n]);
+
+	if (!opened) {
+		printf("\nRESULT: FAIL (nothing tested)\n");
+		return 1;
+	}
 	printf("\nRESULT: %s (%d failed)\n", failures ? "FAIL" : "PASS", failures);
 	return failures ? 1 : 0;
 }
