@@ -10,7 +10,7 @@ Estado al 2026-11-29.
 | `bus/i2c` 0.1.0 | listo | hecha y aplicada | **pendiente** |
 | `bus/spi` 0.1.0 | listo | hecha y aplicada | **pendiente** |
 | `bus/mmio` 0.1.0 | listo | hecha y aplicada | **pendiente** |
-| `bus/pmbus` 0.1.0 | listo | en curso | pendiente |
+| `bus/pmbus` 0.1.0 | listo | hecha y aplicada | **pendiente** |
 | `device/ltc297x` | pendiente | | |
 | `device/max31730` | pendiente | | |
 | `device/tps6287` | pendiente | | |
@@ -21,7 +21,8 @@ funciones puras, los caminos de error y `mmio` sobre un archivo.
 
 ## Próximo paso: pruebas en la placa
 
-En este orden. Cada `LEEME.md` dice cómo correr la prueba y cómo leerla.
+La guía completa, con el orden y los comandos, está en
+[`docs/PRUEBA_EN_PLACA.md`](docs/PRUEBA_EN_PLACA.md). En resumen:
 
 1. `test/toolchain`: dice si los binarios van dinámicos o estáticos.
 2. `bus/i2c`: primero `i2c_check -q`, después un bus por vez con `-b N`.
@@ -62,3 +63,14 @@ En este orden. Cada `LEEME.md` dice cómo correr la prueba y cómo leerla.
 - Lenguaje de `board_debug` (C o Go): se decide con una prueba de concepto de
   cada uno.
 - El link con el GCC 10.5 de crosstool-ng y la prueba con cgo no se hicieron.
+
+## Para el driver del LTC2975
+
+- La primera escritura de palabra contra un chip real conviene hacerla sobre
+  `USER_DATA_04`, que es un registro de borrador sin efecto eléctrico
+  (confirmarlo en el datasheet).
+- Codificar un límite redondea al más cercano: puede moverse hasta medio LSB,
+  a veces hacia el lado menos conservador.
+- Usar `PMBUS_PEC` siempre: un chip con `pec_en` en 1 ignora en silencio una
+  escritura de `PAGE` sin PEC, y la lectura siguiente devuelve el dato de
+  otra página.
