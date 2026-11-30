@@ -75,6 +75,7 @@ Qué buscar para cada chip:
 | Si5351 | Bus y dirección (`0x60` o `0x61`); variante (A, B o C) y encapsulado: **si es 16-QFN no se corre nada**, tiene otro mapa de registros; frecuencia del cristal y, si la hay, de CLKIN; qué salidas usa la placa y qué alimenta cada una; si el firmware configura el chip o lo deja como viene de fábrica; a qué va `INTR` |
 | EMC2305 | Bus y dirección; en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; qué configura (rango, flancos, polaridad, tipo de salida); si deja habilitado el watchdog |
 | M24C64 | Bus y dirección (`0x50` a `0x57`); **cómo se sabe que es un M24C64 o una EEPROM de dos bytes de dirección** (lista de materiales o código de pedido, o el firmware la accede con dos bytes): si no se sabe, no se corre nada; si es la variante -D y si hay otro chip en `dirección + 8`; cómo está `WC`; qué guarda el firmware y dónde, si la escribe mientras corre, y una zona libre para el paso 3 (la elige la persona responsable) |
+| AD5710R | En qué nodo `spidev` y en qué dirección (pines `A1:A0`, 0 a 3); qué modo, flags y velocidad pone el firmware en el nodo (el chip pide modo 0, MSB primero, sin `CS_HIGH`, `3WIRE`, `LOOP` ni `NO_CS`; lecturas hasta 25 MHz); si el nodo es un bloque de la FPGA, de cuántos bits es su palabra (hacen falta 8); de cada canal, si es IDAC o VDAC, rango y qué carga tiene; referencia interna o externa y de cuánto; si usa `/LDAC` o `MUX_OUT`; **si prende el CRC o deshabilita `SDO` (entonces no se corre nada)**; si usa `SCRATCH_PAD` (entonces no se corre el paso 2); cómo deja `STREAM_MODE` y `TRANSFER_CONFIG`; qué hace con las salidas al detenerse; a qué van `/RESET` y `/LDAC` |
 | UART (`/dev/ttyALn`) | Qué nodo `ttyAL` usa cada placa y para qué; qué hay conectado del otro lado, a qué velocidad y formato; si RTS va conectado a algo; si el nodo es consola o tiene un `getty`; si se puede poner un puente TX–RX para `-l` |
 
 En el informe va lo que se encontró (placa, bus, dirección, configuración),
@@ -113,6 +114,7 @@ sin copiar código del firmware.
 | `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Corrió el paso de solo lectura con la 0.1.0: un canal sin ventilador se informaba como 480,1 RPM. Corregido en la 0.1.1; repetir con los binarios nuevos |
 | `device/si5351` (Si5351A/B/C, 10-MSOP y 20-QFN) | [`device/si5351/LEEME.md`](../device/si5351/LEEME.md), sección 7 | Sin correr |
 | `device/m24c64` (EEPROM M24C64) | [`device/m24c64/LEEME.md`](../device/m24c64/LEEME.md), sección 8 | Sin correr |
+| `device/ad5710r` (AD5710R) | [`device/ad5710r/LEEME.md`](../device/ad5710r/LEEME.md), sección 7 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".
@@ -132,6 +134,7 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 | M24C64 | Tiempo real del ciclo de escritura de una página (el datasheet solo da 5 ms máximo) y qué código da el NACK de las consultas durante el ciclo | Paso 3 (`-w`), con acuerdo y en la zona que elija la persona responsable: `page1_tw_us`, `page2_tw_us`, `page*_polls` y el volcado del tap. Si `WC` está alto, `write=refused` y el código en `result=` |
 | M24C64 | Cuánto tarda leer la memoria entera en cada adaptador | Paso 1: `full_read_us` |
 | M24C64 | Qué contesta en `dirección + 8` una pieza sin página de identificación | Paso 2 (`-i`), con acuerdo y solo si se sabe que no hay otro chip en esa dirección: `SUMMARY id` |
+| AD5710R | Qué identidad lee el chip real (el datasheet da `PRODUCT_ID` = `0x0008`, igual a `CHIP_TYPE`) y si las tramas de la librería le llegan enteras | Paso 1 (solo lectura). Anotar `SUMMARY identity` (también si `init` dio `-ENODEV`), `SUMMARY interface`, las dos `SUMMARY flags_*` (`already_set=`, `new_interface_flags=`) y `bad_frames=` |
 | UART (`altera_uart`) | Si la velocidad se puede cambiar o está fija en el IP; desde qué velocidad y tamaño de ráfaga se pierden bytes; latencia de un byte ida y vuelta | Pasos 4 y 5 de `bus/uart/LEEME.md` (con acuerdo): líneas `SUMMARY tx`, `SUMMARY loop` (`bad`, `overrun`, `frame`) y `SUMMARY latency`. Los errores de recepción no aparecen en `dmesg` |
 
 ## Informe

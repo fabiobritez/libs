@@ -97,7 +97,7 @@ Dispositivos:
   | Nivel | Funciones | Chips |
   |---|---|---|
   | Siempre | `init` | todos |
-  | Mapa de registros | `reg_count`, `reg_at`, `reg_find`, `read_reg`, `write_reg`, `update_reg` | todos menos ADS7953 |
+  | Mapa de registros | `reg_count`, `reg_at`, `reg_find`, `read_reg`, `write_reg`, `update_reg` | todos menos ADS7953 y M24C64 |
   | Valores físicos | `decode`, `encode`, `read_value`, `write_value` | LTC297x, MAX31730, TPS6287, EMC2305 |
   | Bloques | `read_block` | solo PMBus |
 

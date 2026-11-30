@@ -23,6 +23,7 @@ Compilados con el GCC 4.8.3 Linaro 2014.04 de la imagen de `docker/` (glibc
 | `emc2305_check`, `emc2305_check_static` | Prueba de `device/emc2305` (guía en `device/emc2305/LEEME.md`, sección 7) |
 | `si5351_check`, `si5351_check_static` | Prueba de `device/si5351` (guía en `device/si5351/LEEME.md`, sección 7) |
 | `m24c64_check`, `m24c64_check_static` | Prueba de `device/m24c64` (guía en `device/m24c64/LEEME.md`, sección 8) |
+| `ad5710r_check`, `ad5710r_check_static` | Prueba de `device/ad5710r` (guía en `device/ad5710r/LEEME.md`, sección 7) |
 | `uart_check`, `uart_check_static` | Prueba de `bus/uart` (guía en `bus/uart/LEEME.md`, «Prueba en la placa») |
 | `MD5SUMS`, `SHA256SUMS` | Sumas de todos los binarios. En la placa se usa `MD5SUMS` |
 | `VERSION` | Commit del que se compilaron |
@@ -42,7 +43,7 @@ no, la versión sale con `-dirty`):
 
 ```bash
 for l in bus/i2c bus/spi bus/mmio bus/pmbus bus/uart device/ltc297x device/max31730 device/tps6287 \
-         device/sx1509b device/ad5593r device/ads7953 device/emc2305 device/si5351 device/m24c64; do docker/run.sh ./build.sh armv7 $l; done
+         device/sx1509b device/ad5593r device/ads7953 device/emc2305 device/si5351 device/m24c64 device/ad5710r; do docker/run.sh ./build.sh armv7 $l; done
 docker/run.sh test/toolchain/build.sh
 
 cp out/armv7/bin/*_check out/armv7/bin/*_check_static \

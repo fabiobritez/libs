@@ -20,6 +20,7 @@ Cómo leer la columna "Quién":
 | 7g | `si5351`: criterios de la librería donde el datasheet y la nota AN619 no definen o se contradicen. `init` no puede identificar el chip (no tiene registro de identificación): solo comprueba que algo contesta y terminó de inicializar. El reset de un PLL conserva los bits reservados del registro 177 en vez de escribir `0xAC` como el datasheet. La salida mínima se toma en 2,5 kHz (datasheet) y no en 8 kHz (nota). ¿Están bien? | Dueño / Medir |
 | 7h | `m24c64`: criterios de la librería. `init` no puede identificar el chip (no tiene identificación): hace una lectura de un byte sin mandar dirección y solo comprueba que algo contesta. Las lecturas van de a 256 bytes, por el timeout de ~1 s del adaptador. La espera del ciclo de escritura son consultas seguidas, con tope de 10 ms, con el bus tomado por página y libre entre páginas. No se ofrece bloquear la página de identificación (es irreversible) ni leer su estado de bloqueo. ¿Están bien? | Dueño |
 | 7i | `uart`: criterios de la primera versión. Un flujo de bytes sin protocolo: abre en crudo, 8N1, sin control de flujo. Vencer el tiempo de una lectura no es error (devuelve los bytes que llegaron). `uart_write` entrega todo al kernel y no espera el último bit; `uart_drain` es aparte. Una lectura retiene el handle mientras espera. Las pruebas de PC usan un pseudoterminal del kernel (no es un modelo de un chip). En la guía, todos los pasos son con acuerdo. ¿Están bien? | Dueño |
+| 7j | `ad5710r`: el contrato fija `init(dev, bus)` para un chip SPI, sin dirección, y el AD5710R comparte chip select con hasta tres más (la dirección va en cada trama). La librería agrega `ad5710r_init_address` fuera del contrato. ¿Se cambia la forma SPI de `init` a `init(dev, bus, addr)`, como la de I2C? Además, criterios donde el datasheet no define o se contradice: solo AD5710R (el AD5711R no se distingue leyendo el chip); sin CRC; fondo de escala del IDAC en 50 mA y no 52; se lee `INTERFACE_CONFIG_A` antes de cada acceso de dos bytes, con `-EIO` si la lectura no parece válida; funciones `load_dac` y `reset`. ¿Están bien? | Dueño |
 
 ## Datos de las placas que faltan
 
@@ -40,6 +41,7 @@ placa y con qué opciones.
 | 16c | Si5351: bus y dirección; variante y encapsulado; frecuencia del cristal y de CLKIN; qué alimenta cada salida; si el firmware lo configura o lo deja como viene de fábrica | Firmware |
 | 16d | M24C64: qué placas lo tienen, bus y dirección; si es de dos bytes de dirección (si no, la librería no sirve y no se corre nada: la EEPROM de un módulo óptico suele ser de un byte); si es variante -D y si hay otro chip en `dirección + 8`; `WC`; qué guarda el firmware y qué zona queda libre | Firmware |
 | 16e | UART: qué nodo `ttyAL` usa cada placa, qué hay del otro lado, a qué velocidad y formato; si es consola o tiene `getty`; si RTS va conectado a algo. El IP de la FPGA: ¿velocidad fija o divisor programable?, ¿con qué formato se sintetizó? El driver no lo informa | Firmware / Dueño |
+| 16f | AD5710R: qué placas lo tienen; nodo `spidev`, dirección (`A1:A0`), modo y flags SPI, velocidad; de cada canal, tipo, rango y carga; referencia; uso de `/LDAC`, `MUX_OUT`, `/RESET`, CRC, `SDO` y `SCRATCH_PAD`; qué hace con las salidas al detenerse; si el nodo es un bloque de la FPGA y de qué ancho de palabra | Firmware |
 
 ## Para medir en la placa
 
@@ -56,6 +58,7 @@ placa y con qué opciones.
 | 24 | EMC2305: las RPM que da la librería contra la velocidad real de un ventilador girando (el datasheet se contradice sobre si la cuenta es de una vuelta o de media). Sin medir todavía: en la corrida del 2026-11-30 ningún canal mostró un ventilador girando. Por qué el canal que debería tener ventilador leyó igual que los vacíos | Medir |
 | 25 | Si5351: qué se lee en el registro 0; si las frecuencias calculadas coinciden con las reales; los `set_` y el reset de PLL, que no se prueban en ninguna placa donde el chip alimente algo | Medir |
 | 26 | UART: si la velocidad se puede cambiar; desde qué velocidad y ráfaga se pierden bytes (el puerto no tiene FIFO); si `uart_drain` deja bytes saliendo, como indica el fuente del driver | Medir |
+| 27 | AD5710R: `PRODUCT_ID` real (si no es `0x0008`, `init` da `-ENODEV`); si las lecturas dejan banderas de interfaz; si el controlador SPI sostiene `/CS` durante 3 y 4 bytes en modo 0 | Medir |
 
 ## Riesgos conocidos, sin acción pendiente
 
@@ -70,6 +73,9 @@ placa y con qué opciones.
 - **Si5351 y los relojes de la placa.** Cambiar una frecuencia, resetear un
   PLL o deshabilitar una salida puede dejar sin reloj a lo que ese chip
   alimenta. El programa de prueba no hace ninguna de las tres cosas.
+- **AD5710R: hasta 50 mA por canal.** Encender un canal o cambiarle el
+  código actúa sobre una carga real. El programa de prueba no lo hace en
+  ningún paso; por eso los `set_` quedan sin probar en placa.
 - **UART: abrir el nodo ya cambia algo.** El driver sube RTS al abrir y lo
   baja al cerrar, y la primera apertura reescribe el divisor de velocidad.
   Por eso toda prueba de `uart` es con acuerdo.

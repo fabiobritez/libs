@@ -1,0 +1,4 @@
+# Levels of the device contract (test/contract.c) this library implements.
+# No values level: a DAC code needs the range, the reference and the type.
+bus spi
+registers
