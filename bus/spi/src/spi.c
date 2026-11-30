@@ -39,9 +39,13 @@ struct spi {
 	 * spidev copies the received bytes to user space only after the
 	 * transfer succeeded, but one transfer at a time and stopping at a
 	 * fault, so a failed copy leaves part of rx written. Receiving here
-	 * keeps the caller's rx untouched unless everything succeeded.
+	 * keeps the caller's rx untouched unless everything succeeded. The
+	 * union aligns it for 16-bit words.
 	 */
-	uint8_t rx[XFER_MAX];
+	union {
+		uint8_t b[XFER_MAX];
+		uint16_t w[XFER_MAX / 2];
+	} rx;
 };
 
 const char *spi_version(void)
@@ -183,15 +187,12 @@ int spi_set_mode(struct spi *dev, unsigned mode)
 	return r;
 }
 
-int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len)
+/* One SPI_IOC_MESSAGE(1) of len bytes in words of bits; arguments checked. */
+static int xfer(struct spi *dev, const void *tx, void *rx, size_t len,
+		__u8 bits)
 {
 	struct spi_ioc_transfer t;
 	int r;
-
-	if (!dev || !len || (!tx && !rx))
-		return -EINVAL;
-	if (len > XFER_MAX)
-		return -EMSGSIZE;
 
 	r = take(dev);
 	if (r)
@@ -200,11 +201,11 @@ int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len)
 	/* Unused fields must be zero: newer kernels give them a meaning. */
 	memset(&t, 0, sizeof(t));
 	t.tx_buf = (__u64)(uintptr_t)tx;
-	t.rx_buf = rx ? (__u64)(uintptr_t)dev->rx : 0;
+	t.rx_buf = rx ? (__u64)(uintptr_t)dev->rx.b : 0;
 	t.len = (__u32)len;
 	/* speed_hz 0: the node's, which the device tree sets per chip select. */
 	/* Per transfer, so a word size left on the node does not apply. */
-	t.bits_per_word = 8;
+	t.bits_per_word = bits;
 
 	/*
 	 * EINTR is passed up like any other error, never retried: the
@@ -219,8 +220,32 @@ int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len)
 		r = 0;
 
 	if (!r && rx)
-		memcpy(rx, dev->rx, len);
+		memcpy(rx, dev->rx.b, len);
 
 	release(dev);
 	return r;
+}
+
+int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len)
+{
+	if (!dev || !len || (!tx && !rx))
+		return -EINVAL;
+	if (len > XFER_MAX)
+		return -EMSGSIZE;
+	return xfer(dev, tx, rx, len, 8);
+}
+
+/*
+ * spidev copies the buffer as it is; spi-dw reads each word in CPU order
+ * and spi_altera as little endian, which on this ARM is the same: an array
+ * of uint16_t needs no byte swapping here.
+ */
+int spi_xfer16(struct spi *dev, const uint16_t *tx, uint16_t *rx,
+	       size_t words)
+{
+	if (!dev || !words || (!tx && !rx))
+		return -EINVAL;
+	if (words > XFER_MAX / 2)
+		return -EMSGSIZE;
+	return xfer(dev, tx, rx, words * 2, 16);
 }

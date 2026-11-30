@@ -2,10 +2,11 @@
 
 Transporte SPI para Linux 4.1 con `spidev`. Un handle es un nodo
 (`/dev/spidevB.C`), o sea un chip select. Todo lo que llega al bus pasa por
-una sola función, `spi_xfer`, que hace un único `ioctl(SPI_IOC_MESSAGE(1))`.
+una de dos funciones, `spi_xfer` (palabras de 8 bits) o `spi_xfer16`
+(palabras de 16), y cada llamada es un único `ioctl(SPI_IOC_MESSAGE(1))`.
 Es la base de los drivers de chips SPI; el primero va a ser el ADS7953.
 
-- Versión: `0.1.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Versión: `0.2.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
 - Dependencias: ninguna (`DEPENDS` vacío). Linkear con `-lpthread`.
 - No hay pruebas de PC (`test/`): la librería no tiene funciones puras. Los
   caminos de error que no necesitan el bus los prueba `spi_check`.
@@ -15,7 +16,7 @@ Es la base de los drivers de chips SPI; el primero va a ser el ADS7953.
 ```c
 #include "spi.h"
 
-const char *spi_version(void);                      /* "0.1.0+<commit>" */
+const char *spi_version(void);                      /* "0.2.0+<commit>" */
 
 int spi_open(const char *path, struct spi **out);   /* "/dev/spidev2.0" */
 int spi_close(struct spi *dev);
@@ -26,32 +27,39 @@ int spi_unlock(struct spi *dev);
 int spi_set_mode(struct spi *dev, unsigned mode);   /* 0 a 3 */
 
 int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len);
+int spi_xfer16(struct spi *dev, const uint16_t *tx, uint16_t *rx,
+               size_t words);
 ```
 
-Ejemplo: una trama de 16 bits, y una secuencia con el handle tomado.
+Ejemplo: un ADS7953 en el bloque SPI de la FPGA (palabra de 16 bits), una
+palabra por llamada y la secuencia bajo `spi_lock`. El nodo lo pasa la
+aplicación: lo fija el device tree de cada placa.
 
 ```c
+/* Modo manual, DI11 = 0: pide el canal 4, después el 2, y sigue. */
+static const uint16_t frames[4] = { 0x1200, 0x1100, 0x0000, 0x0000 };
 struct spi *dev = NULL;
-uint8_t tx[2] = { 0x12, 0x80 }, rx[2];
+uint16_t rx[4];
+size_t i;
 int r;
 
-r = spi_open("/dev/spidev2.0", &dev);
+r = spi_open(node, &dev);           /* node: "/dev/spidev2.0" hoy */
 if (r)
 	return r;                    /* -ENOENT, -EACCES, -ENOTTY, -EBUSY, ... */
 r = spi_set_mode(dev, 0);           /* lo que pide el chip */
 if (!r)
-	r = spi_xfer(dev, tx, rx, sizeof(tx));   /* CS baja, 16 SCLK, CS sube */
-
-spi_lock(dev);                      /* nadie más usa este handle hasta unlock */
-/* varias tramas seguidas, o un pin de la FPGA y después la trama */
+	r = spi_lock(dev);          /* las cuatro tramas, sin nadie en el medio */
+for (i = 0; !r && i < 4; i++)
+	r = spi_xfer16(dev, &frames[i], &rx[i], 1);  /* CS baja, 16 SCLK, CS sube */
 spi_unlock(dev);
+/* rx[2] >> 12 == 4 y rx[3] >> 12 == 2: el canal pedido sale dos tramas después */
 
 spi_close(dev);
 ```
 
 La API es mínima a propósito: el ADS7953, el primer chip, habla con tramas
 de 16 SCLK, una por cada flanco de bajada de CS, y eso es exactamente un
-`spi_xfer` de 2 bytes. Lo que podría hacer falta más adelante está en «Qué
+`spi_xfer16` de una palabra. Lo que podría hacer falta más adelante está en «Qué
 quedó afuera».
 
 ### Reglas comunes
@@ -60,10 +68,10 @@ quedó afuera».
   (`*out`, `rx`).
 - El orden de los parámetros es: handle, qué, salidas.
 - Argumentos inválidos dan `-EINVAL` y **no llegan al kernel**: handle o
-  salida `NULL`, `len` en cero, `tx` y `rx` en `NULL` a la vez, modo mayor
-  que 3.
-- `len` mayor que 4096 da `-EMSGSIZE`, también sin llegar al kernel (ver
-  «Largo máximo»).
+  salida `NULL`, `len` o `words` en cero, `tx` y `rx` en `NULL` a la vez,
+  modo mayor que 3.
+- Más de 4096 bytes (`spi_xfer`) o 2048 palabras (`spi_xfer16`) da
+  `-EMSGSIZE`, también sin llegar al kernel (ver «Largo máximo»).
 
 ### Apertura y cierre
 
@@ -93,7 +101,8 @@ quedó afuera».
 ### Hilos y `spi_lock`
 
 - Cada handle tiene un mutex recursivo, y todo su estado (descriptor,
-  buffer de recepción) está bajo ese mutex.
+  buffer de recepción) está bajo ese mutex. El tamaño de palabra no es
+  estado: va en cada transferencia.
 - **El lock es por chip select, no por bus.** Dos nodos del mismo
   controlador (`spidev0.0` y un futuro `spidev0.1`) tienen handles y mutex
   distintos. El kernel serializa los mensajes de un controlador, así que dos
@@ -154,29 +163,70 @@ En 4.1 otro programa puede cambiar la velocidad por defecto con
 `SPI_IOC_WR_MAX_SPEED_HZ`, y el cambio dura hasta que se cierra el último
 descriptor del nodo. La librería nunca la escribe.
 
-### Palabras de 8 bits
+### Tamaño de palabra: `spi_xfer` y `spi_xfer16`
 
-Siempre. Cada transferencia lleva `bits_per_word = 8`, así que un tamaño de
-palabra que haya dejado otro usuario en el nodo no aplica. Con palabras de 8
-bits el orden en memoria es el orden en el cable (MSB primero de `tx[0]`);
-con 16 bits el kernel toma palabras en el orden del host y el ARM es little
-endian, así que el driver de cada chip tendría que dar vuelta los bytes. No
-encontré un chip de la lista que lo necesite. **Hay que medirlo en la
-placa** (ver «Riesgos»): si un controlador sube CS entre bytes, una trama de
-16 bits necesitaría palabras de 16.
+El tamaño de palabra va en cada transferencia (`bits_per_word` = 8 o 16), así
+que el que haya dejado otro usuario en el nodo no aplica, y el handle no
+guarda nada. Cuál usar lo decide el hardware:
 
-### `spi_xfer`
+- **En el bloque SPI de la FPGA el ancho de palabra lo fija el bloque** (dato
+  informado: en el nodo del ADS7953 son 16 bits de datos) y cada palabra es
+  una trama del hardware. El driver `spi_altera` de 4.1 no compara el
+  `bits_per_word` pedido con ese ancho: solo decide si toma 1 o 2 bytes del
+  buffer por palabra. **En un bloque de 16 bits no se usa `spi_xfer`**: cada
+  byte saldría como una trama de 16 bits propia (el byte en los 8 bits
+  bajos y ceros arriba).
+- En el DesignWare el ancho lo elige la transferencia (8 o 16).
 
-- Un solo `ioctl(SPI_IOC_MESSAGE(1))` con una transferencia de `len` bytes,
-  full duplex, a la velocidad del nodo: sale `tx` y entra lo que llega en
-  `rx`, byte a byte en el mismo orden.
+#### Orden de bytes
+
+`spi_xfer16` recibe y devuelve palabras, no bytes. **El valor es la palabra
+tal como sale al cable, con el bit más significativo primero**: `0x1200`
+manda `0001 0010 0000 0000`. El que llama no piensa en el orden de bytes,
+porque en 4.1 `spidev` y los dos drivers leen la palabra del buffer como un
+`uint16_t` nativo de la CPU:
+
+- `spi_altera`: `tx[2k] | tx[2k+1] << 8` al registro de datos, y lo recibido
+  al revés; o sea, little endian, que es el orden del ARM;
+- `spi-dw`: `*(u16 *)tx` y `*(u16 *)rx`, el orden de la CPU;
+- `spidev` copia el buffer tal cual, y el largo en bytes es `2 × words` (el
+  núcleo exige que sea múltiplo de 2 con palabras de 9 a 16 bits).
+
+En este ARM la palabra `0x1200` queda en memoria como `00 12`.
+
+Con `spi_xfer` (8 bits) el orden en memoria es el orden en el cable (MSB
+primero de `tx[0]`).
+
+#### Chip select entre las palabras de una misma llamada
+
+Según el fuente de 4.1:
+
+| Controlador | Entre palabras de una llamada |
+|---|---|
+| `spi_altera` (FPGA) | **CS queda bajo durante toda la llamada**: el driver fuerza SS_n con el bit `SSO` al empezar el mensaje y lo suelta al final. Cada palabra es una trama del bloque, pero sin subir CS |
+| `spi-dw` (HPS), CS nativo | Lo maneja el hardware: queda bajo mientras la FIFO tiene datos. Si la FIFO se vacía en el medio (la interrupción llegó tarde), sube. Con CPHA = 0 algunos SSI de Synopsys lo suben entre palabras (sin medir, ver «Riesgos») |
+| `spi-dw` con `cs-gpios` | El núcleo SPI baja el GPIO al empezar el mensaje y lo sube al final: toda la llamada |
+
+Por eso **un chip que necesita CS por trama, como el ADS7953, se maneja con
+una palabra por llamada** (`spi_xfer16(dev, &w, &r, 1)`), y la secuencia de
+tramas se arma con `spi_lock`/`spi_unlock`. Varias palabras en una llamada
+sirven para un chip que acepta varias palabras con un solo CS.
+
+### `spi_xfer` y `spi_xfer16`
+
+Las mismas reglas para las dos; `spi_xfer16` cuenta palabras en vez de
+bytes.
+
+- Un solo `ioctl(SPI_IOC_MESSAGE(1))` con una transferencia de `len` bytes
+  (o `words` palabras), full duplex, a la velocidad del nodo: sale `tx` y
+  entra lo que llega en `rx`, en el mismo orden.
 - CS se baja al empezar y se sube al terminar. **Salvedad del DesignWare**:
   con el CS nativo, el hardware lo mantiene bajo solo mientras la FIFO tiene
   datos (ver «Los dos controladores»).
 - `tx` en `NULL`: se mandan ceros (lo dice `spidev.h`, y los dos drivers lo
   hacen así). Es "solo leer", pero MOSI igual se mueve.
 - `rx` en `NULL`: lo que llega se descarta. Es "solo escribir".
-- Los dos en `NULL` dan `-EINVAL`. `len` en cero da `-EINVAL`.
+- Los dos en `NULL` dan `-EINVAL`. `len` o `words` en cero da `-EINVAL`.
 - `tx` y `rx` pueden ser el mismo buffer: el kernel copia `tx` antes de
   transmitir, y `rx` se escribe al final.
 - `tx` nunca se modifica.
@@ -187,7 +237,8 @@ placa** (ver «Riesgos»): si un controlador sube CS entre bytes, una trama de
 `rx`. `bufsiz` es un parámetro del módulo (4096 por defecto, se ve en
 `/sys/module/spidev/parameters/bufsiz`) y pasarlo da `-EMSGSIZE`.
 
-La librería fija su propio máximo en **4096** y da `-EMSGSIZE` arriba de eso
+La librería fija su propio máximo en **4096 bytes** (2048 palabras de 16
+bits) y da `-EMSGSIZE` arriba de eso
 sin llegar al kernel: es el mismo código que daría el kernel con el valor
 por defecto, así que "demasiado largo" es un solo error venga de donde
 venga. Si en la placa `bufsiz` fuera menor, el error de 4.1 llega igual
@@ -224,8 +275,9 @@ medio de una transferencia se atiende cuando la transferencia termina.
 En `drivers/spi/spidev.c` de 4.1 (`spidev_message`), el kernel copia `rx` al
 espacio de usuario solo si la transferencia terminó bien, pero lo copia de a
 una transferencia y corta en la primera falla: un `-EFAULT` a mitad de la
-copia deja parte de `rx` escrito. Para no depender de eso, `spi_xfer` recibe
-en un buffer propio del handle (4096 bytes) y copia a `rx` solo si el
+copia deja parte de `rx` escrito. Para no depender de eso, `spi_xfer` y
+`spi_xfer16` reciben en un buffer propio del handle (4096 bytes, alineado
+para palabras de 16 bits) y copian a `rx` solo si el
 `ioctl` salió bien y con el largo completo.
 
 ### Los dos controladores en Linux 4.1
@@ -233,9 +285,9 @@ en un buffer propio del handle (4096 bytes) y copia a `rx` solo si el
 | | DesignWare (`spi-dw`, `spidev0.0`, `spidev1.0`) | Altera (`spi-altera`, `spidev2.0`) |
 |---|---|---|
 | Modos | 0 a 3 (`mode_bits` = CPOL, CPHA, LOOP). `CS_HIGH`, `LSB_FIRST` y `3WIRE` no | **Solo el que tiene el IP**: el driver solo declara `CS_HIGH`, así que `spi_set_mode` con CPOL o CPHA da `-EINVAL`. CPOL y CPHA se fijan al sintetizar el IP en la FPGA |
-| Velocidad | Divisor par del reloj del controlador (`spi_m_clk`): `div = (reloj / hz + 1) & ~1`, `SCLK = reloj / div`. El divisor mínimo es 2: la SCLK máxima real es `reloj / 2` | **Se ignora**: el driver no tiene `setup_transfer`. SCLK es la que tiene el IP (20 MHz según la sección 1 de `ideas.md`). `RD_MAX_SPEED_HZ` muestra el device tree, no el reloj real |
-| Bits por palabra | 8 o 16 | 1 a 16 en el driver, pero el ancho real del IP es fijo |
-| Chip select | Lo maneja el hardware mientras la FIFO tiene datos (o un GPIO durante todo el mensaje, si el device tree tiene `cs-gpios`) | El driver fuerza SS_n (bit `SSO`) durante todo el mensaje |
+| Velocidad | Divisor par del reloj del controlador (`spi_m_clk`): `div = (reloj / hz + 1) & ~1`, `SCLK = reloj / div`. El divisor mínimo es 2: la SCLK máxima real es `reloj / 2` | **Se ignora**: el driver no tiene `setup_transfer`. SCLK la fija el bloque y depende de la placa (dato informado). `RD_MAX_SPEED_HZ` muestra el device tree, no el reloj real |
+| Bits por palabra | 8 o 16 | 1 a 16 en el driver, pero el ancho real lo fija el bloque (16 en el nodo del ADS7953, dato informado) |
+| Chip select | Lo maneja el hardware mientras la FIFO tiene datos (o un GPIO durante todo el mensaje, si el device tree tiene `cs-gpios`) | El driver fuerza SS_n (bit `SSO`) durante todo el mensaje, también entre palabras |
 | Timeout | Sí: `-ETIMEDOUT` | **No**: con interrupción espera para siempre; sin interrupción, sondea para siempre |
 
 Consecuencias para el que usa la librería y para el device tree:
@@ -255,15 +307,16 @@ Consecuencias para el que usa la librería y para el device tree:
   rellene a tiempo, y si no llega, CS puede subir en el medio. Hasta
   medirlo, tramas de hasta 256 bytes.
 - **Altera, el modo no se puede cambiar desde Linux.** El driver de un chip
-  en `spidev2.0` igual llama a `spi_set_mode` con el modo que necesita: si
+  en el bloque de la FPGA igual llama a `spi_set_mode` con el modo que necesita: si
   coincide con lo que informa el nodo (0), da `0` sin escribir; si no,
   `-EINVAL`, que es la respuesta correcta.
-- **Altera, el ancho del IP tiene que ser 8 bits** para que una palabra sea
-  un byte. Si fuera de 16, cada byte saldría como una palabra de 16 bits.
+- **Altera, el ancho de palabra lo fija el bloque.** En un bloque de 16 bits
+  se usa `spi_xfer16`; con `spi_xfer` cada byte saldría como una trama de 16
+  bits propia.
 - **Altera, una transferencia puede colgarse sin vuelta atrás** si el IP no
   responde (FPGA sin configurar, bridge apagado): el proceso queda en estado
   `D`, no se puede matar, y un acceso a la FPGA sin componente puede colgar el
-  bus del SoC. Antes de transferir en `spidev2.0`, la FPGA tiene que estar
+  bus del SoC. Antes de transferir en un nodo de la FPGA, la FPGA tiene que estar
   cargada.
 - Los dos mandan ceros con `tx` en `NULL`.
 
@@ -281,10 +334,9 @@ así que agregar no rompe a nadie:
   desde afuera lo que hizo la librería. Si `board_debug` la quiere mostrar,
   se agrega.
 - **Varias tramas en un `ioctl`** (`SPI_IOC_MESSAGE(n)` con `cs_change`): el
-  ADS7953 en modo auto lee 16 canales con 16 `spi_xfer`. Si el costo de un
+  ADS7953 en modo auto lee 16 canales con 16 `spi_xfer16`. Si el costo de un
   `ioctl` por trama resultara importante, se agrega una función para N
   tramas.
-- **Palabras de 16 bits**: solo si la placa muestra que hacen falta.
 - **Tap y corte**: `i2c` los tiene porque la especificación los pide para ese
   bus. En `spi` se agregan si una herramienta los pide.
 
@@ -317,10 +369,10 @@ Qué hace sin opciones:
    bits por palabra y velocidad máxima. La compara con la sección 1 de
    `ideas.md` (solo informa).
 4. Prueba lo que no emite tramas:
-   - argumentos inválidos de `spi_xfer` y `spi_set_mode`, con salidas
-     centinela que no cambian;
-   - un error del kernel sin trama: `spi_xfer` con un `tx` que el kernel no
-     puede leer (una página sin permisos). En 4.1, `spidev` copia `tx` antes
+   - argumentos inválidos de `spi_xfer`, `spi_xfer16` y `spi_set_mode`, con
+     salidas centinela que no cambian;
+   - un error del kernel sin trama: `spi_xfer` y `spi_xfer16` con un `tx` que
+     el kernel no puede leer (una página sin permisos). En 4.1, `spidev` copia `tx` antes
      de empezar la transferencia, así que da `-EFAULT` sin tocar el bus. Se
      comprueba que el código llega sin cambios y que `rx` no cambia;
    - `spi_set_mode` con el modo que ya tiene el nodo (la librería no escribe
@@ -352,8 +404,12 @@ en ese chip select: hay que saber qué hay conectado y qué hace cada byte.
 En un chip desconocido, una trama puede escribir un registro, una EEPROM o
 una salida. Pedir permiso antes, igual que con cualquier escritura.
 
+Ejemplo para el ADS7953. El nodo se pasa por opción: hoy es `spidev2.0`,
+pero lo fija el device tree y puede cambiar.
+
 ```sh
-./spi_check -n /dev/spidev2.0 -x /dev/spidev2.0 -M 0 -w 1280 -w 1180 -w 1280 -w 1280
+NODO=/dev/spidev2.0
+./spi_check -n $NODO -x $NODO -M 0 -b 16 -w 1200 -w 1100 -w 0000 -w 0000
 ```
 
 - `-x nodo`: el nodo al que van las tramas. Se prueba además como los demás.
@@ -361,30 +417,41 @@ una salida. Pedir permiso antes, igual que con cualquier escritura.
   restaura al terminar. Sin un modo explícito la trama saldría con el que
   tenga el nodo, y el chip leería cualquier cosa. Si el kernel lo rechaza,
   no se manda ninguna trama.
+- `-b 16`: palabras de 16 bits. Cada `-w` toma palabras de 4 dígitos
+  hexadecimales (`-w 1200`, o varias: `-w 1200:1100`) y **cada palabra sale
+  sola, con su propio `spi_xfer16`** (CS sube entre palabras). Con `-b 16`
+  no hay `-W` ni `-r`. Sin `-b`, las tramas son de 8 bits.
 - `-w hex`: una trama full duplex. Dígitos de a pares; se ignoran espacios,
-  `:`, `,`, `.` y `-` (`-w 1280`, `-w 12:80`).
-- `-W hex`: una trama solo de escritura (`rx` en `NULL`).
+  `:`, `,`, `.` y `-` (`-w 1200`, `-w 12:00`).
+- `-W hex`: una trama solo de escritura (`rx` en `NULL`). Solo 8 bits.
 - `-r n`: una trama solo de lectura de `n` bytes (`tx` en `NULL`: manda
-  ceros).
-- Cada `-w`, `-W` o `-r` es un `spi_xfer`, con su propio CS, en el orden
-  dado, a la velocidad del nodo. Hasta 32 tramas de hasta 4096 bytes.
-- Los números (`-M`, `-r`) son decimales sin signo ni espacios.
+  ceros). Solo 8 bits.
+- Con 8 bits, cada `-w`, `-W` o `-r` es un `spi_xfer`, con su propio CS, en
+  el orden dado, a la velocidad del nodo. Hasta 32 opciones de hasta 4096
+  bytes.
+- Los números (`-M`, `-b`, `-r`) son decimales sin signo ni espacios.
+
+**En el nodo del ADS7953 (bloque de 16 bits) no se usa `-x` sin `-b 16`**:
+cada byte saldría como una trama de 16 bits, que el chip toma como comando.
 
 Por cada trama muestra lo que salió, lo que llegó (`rx (not checked)`), el
-resultado y el tiempo. **El programa no valida la respuesta**: con MISO al
-aire también da `0`. Lo que llegó lo interpreta la persona, con el
-datasheet del chip.
+resultado y el tiempo; con `-b 16`, como palabras (`tx 0x1200 rx 0x....`).
+**El programa no valida la respuesta**: con MISO al aire también da `0`. Lo
+que llegó lo interpreta la persona, con el datasheet del chip.
 
-El ejemplo de arriba es para un **ADS7953**. Cada trama es "modo manual,
-siguiente canal, sin tocar rango ni GPIO": DI15-12 = `0001`, DI11 = 0,
-DI10-7 = canal. `0x1280` pide el canal 5 y `0x1180` el canal 3. Escribe el
-registro de control de modo del ADC, nada más. El dato del canal pedido en
-una trama sale dos tramas después, así que en la **tercera respuesta** los 4
-bits altos tienen que valer `5` (`0x5...`) y en la **cuarta**, `3`
-(`0x3...`), salvo que alguien haya programado antes DI04 = 1 (entonces
-salen los GPIO). Dos canales distintos en el orden esperado confirman el
-modo, el CS durante los 16 bits y el orden de los bytes; con MISO flotando
-o una trama partida no salen así.
+En el ejemplo, cada trama `0x1000 | canal << 7` es "modo manual, siguiente
+canal, sin tocar rango ni GPIO": DI15-12 = `0001`, DI11 = 0, DI10-7 =
+canal. `0x1200` pide el canal 4 y `0x1100` el canal 2; `0x0000` es
+"seguir en el modo actual", que no cambia nada. Escribe el registro de
+control de modo del ADC, nada más; salvo que un programa anterior haya
+cortado una secuencia de programación del chip a la mitad: en ese caso estas
+tramas se toman como datos de esa secuencia, y hay que apagar y prender el
+chip antes de probar. El dato del canal pedido en una trama
+sale dos tramas después, así que en la **tercera respuesta** los 4 bits altos
+tienen que valer `4` (`0x4...`) y en la **cuarta**, `2` (`0x2...`), salvo que
+alguien haya programado antes DI04 = 1 (entonces salen los GPIO). Dos
+canales distintos en el orden esperado confirman el modo, el CS por trama y
+el ancho de palabra; con MISO flotando o pegado a un nivel no salen así.
 
 ### Opciones
 
@@ -394,6 +461,7 @@ o una trama partida no salen así.
 | `-m` | Cambia CPHA de cada nodo y lo restaura. Ninguna trama |
 | `-x nodo` | Manda a ese nodo las tramas de `-w`, `-W` y `-r`. **Escribe en el chip** |
 | `-M modo` | Modo 0 a 3 para esas tramas; obligatorio con `-x`; se restaura |
+| `-b 16` | Palabras de 16 bits: cada palabra de `-w` es un `spi_xfer16` propio. Sin `-W` ni `-r` |
 | `-w hex`, `-W hex`, `-r n` | Una trama full duplex, solo escritura o solo lectura |
 
 ### Compilar
@@ -463,11 +531,13 @@ lo acordó, un nodo por vez, y cada una a su propio archivo.
   ```
 
 - **`-x`** emite tramas: escribe en el chip que haya en ese chip select.
-  Solo si se sabe qué chip hay. **En `spidev2.0`, la FPGA tiene que estar
-  cargada antes de cualquier `-x`.**
+  Solo si se sabe qué chip hay. **En un nodo de la FPGA, la FPGA tiene que
+  estar cargada antes de cualquier `-x`.** En el nodo del ADS7953, siempre
+  con `-b 16`.
 
   ```sh
-  ./spi_check -n /dev/spidev2.0 -x /dev/spidev2.0 -M 0 -w 1280 -w 1180 -w 1280 -w 1280 > spi_x2.txt 2>&1; echo "exit=$?" >> spi_x2.txt
+  NODO=/dev/spidev2.0   # el del ADS7953 según el device tree
+  ./spi_check -n $NODO -x $NODO -M 0 -b 16 -w 1200 -w 1100 -w 0000 -w 0000 > spi_x.txt 2>&1; echo "exit=$?" >> spi_x.txt
   ```
 
   Si se cuelga, no va a responder a Ctrl-C (ver «Altera» arriba): anotarlo
@@ -491,14 +561,15 @@ Traer de vuelta también esos archivos.
 | `mode 0x.. ... SPI mode N, flags: ...` | El modo del nodo y sus flags. `CS_HIGH` u otro flag cambia cómo se usa el chip select |
 | `max speed` | La velocidad a la que salen todas las tramas de la librería |
 | `compared with ideas.md ... DIFFERENT` | El nodo no tiene el modo o la velocidad que dice la sección 1. No es falla, pero hay que actualizar uno de los dos |
-| `bits per word: 0` | Normal: el kernel usa 8. Otro valor no afecta a la librería, que fija 8 por transferencia |
-| `spi_xfer with an unreadable tx: -EFAULT (14)` | El error del kernel llega sin cambios y sin trama. Otro código es el dato a mirar |
+| `bits per word: 0` | Normal: el kernel usa 8. Otro valor no afecta a la librería, que fija el ancho en cada transferencia (8 o 16) |
+| `spi_xfer with an unreadable tx: -EFAULT (14)` (y `spi_xfer16`) | El error del kernel llega sin cambios y sin trama. Otro código es el dato a mirar |
 | `spi_set_mode to the current mode: ... skipped` | No se pudo leer el modo: la prueba no escribió nada. Anotar el código |
 | `threads: ... in N ms` | Tiempo del lock con 4 hilos; solo informa |
 | `-m`: `spi_set_mode(N): 0` y `persists` | DesignWare: el modo es estado del nodo y queda al cerrar, como dice este documento |
 | `-m`: `spi_set_mode(N): -EINVAL (22)` | Esperado en el Altera: el IP tiene el modo fijo |
 | `mode restored ... FAIL` (con `-m` o con `-x`) | **El nodo quedó en otro modo.** Anotar el `mode now` de la salida y avisar antes de usar ese nodo |
-| `-x`: `frame N ...: 0 in T us`, `tx ...`, `rx (not checked) ...` | Lo que se mandó, lo que llegó y cuánto tardó el `ioctl`. El `0` solo dice que el kernel hizo la transferencia; si `rx` es correcto lo decide la persona (en el ejemplo del ADS7953: `5` y `3` en el nibble alto de la tercera y la cuarta) |
+| `-x`: `frame N ...: 0 in T us`, `tx ...`, `rx (not checked) ...` | Lo que se mandó, lo que llegó y cuánto tardó el `ioctl`. El `0` solo dice que el kernel hizo la transferencia; si `rx` es correcto lo decide la persona |
+| `-x -b 16`: `frame N (one 16-bit word): tx 0x1200 rx 0x.... (not checked)` | Una palabra por llamada. En el ejemplo del ADS7953: la tercera respuesta empieza con `4` (`0x4...`) y la cuarta con `2` (`0x2...`). Otra cosa: MISO al aire, modo o ancho de palabra mal, o DI04 = 1 |
 | `-x`: un `frame` con error | El código del kernel, sin cambios; las demás tramas no se mandan |
 | Algún `FAIL` en las pruebas | La librería no cumple lo que promete: traer la salida completa |
 | `RESULT: FAIL (bad options)` | Opciones mal escritas (también `-x` sin `-M`); la salida muestra el uso |
@@ -526,13 +597,14 @@ con un analizador lógico la primera vez que se use un chip:
 
 - **CS entre bytes en el DesignWare con modo 0.** Algunos SSI de Synopsys
   suben `ss_n` entre palabras cuando CPHA es 0. Si pasa, una trama de 16 bits
-  hecha con dos palabras de 8 se rompe en dos, y el ADS7953 (modo 0) no
-  funcionaría en `spidev0.0` ni `spidev1.0` sin palabras de 16. El ejemplo
-  del ADS7953 con `-x` lo detecta: los nibbles altos no darían `5` y `3`.
-- **Ancho del IP de Altera** (8 bits o más) y su modo real: el ejemplo del
-  ADS7953 en `spidev2.0` lo confirma de la misma forma.
+  hecha con dos palabras de 8 se rompe en dos. Ya no afecta al ADS7953, que
+  no está en ese controlador, pero sí a un chip futuro en modo 0 sobre
+  `spidev0.0` o `spidev1.0`.
+- **Ancho de palabra y modo reales del bloque de la FPGA** (16 bits y modo
+  0, dato informado, no medido): el ejemplo del ADS7953 con `-b 16` lo
+  confirma (`4` y `2` en el nibble alto).
 - **Velocidad real del DesignWare** contra `spi-max-frequency` (regla del
   divisor par).
 - **CS en transferencias de más de 256 bytes** en el DesignWare.
-- **Tiempo de un `spi_xfer` de 2 bytes** en cada controlador (`-x` lo
+- **Tiempo de un `spi_xfer16` de una palabra** en cada controlador (`-x` lo
   muestra): define si hace falta una función para varias tramas.

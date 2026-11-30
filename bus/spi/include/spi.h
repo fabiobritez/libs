@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 #define SPI_VERSION_MAJOR 0
-#define SPI_VERSION_MINOR 1
+#define SPI_VERSION_MINOR 2
 #define SPI_VERSION_PATCH 0
 
 /* One open spidev node, that is, one chip select. Opaque: only spi_open
@@ -61,7 +61,7 @@ int spi_unlock(struct spi *dev);
 int spi_set_mode(struct spi *dev, unsigned mode);
 
 /*
- * The only function that reaches the bus: one transfer of len bytes, full
+ * One transfer of len bytes, full
  * duplex, at the node's speed, chip select asserted from start to end (on
  * the DesignWare controller only while its FIFO does not run dry; see
  * LEEME.md). tx NULL sends zeros; rx NULL discards what arrives; not both.
@@ -69,6 +69,24 @@ int spi_set_mode(struct spi *dev, unsigned mode);
  * rx may be the same buffer.
  */
 int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len);
+
+/*
+ * Like spi_xfer, in 16-bit words: one SPI_IOC_MESSAGE(1) of `words` words
+ * at the node's speed. Each value is the word as it goes on the wire, most
+ * significant bit first (0x1200 sends 0001 0010 0000 0000); on this
+ * little-endian ARM that is the uint16_t as the CPU holds it. 1 <= words <= 2048, and -EMSGSIZE above.
+ *
+ * Chip select across the words of one call: the FPGA block (spi_altera)
+ * keeps it asserted for the whole call, and each word is one frame of the
+ * hardware; the DesignWare keeps it asserted only while its FIFO does not
+ * run dry (see LEEME.md). A chip that needs chip select per frame, like the
+ * ADS7953, takes one word per call, with spi_lock around a sequence.
+ *
+ * On a block whose word is 16 bits wide, use this one, not spi_xfer: each
+ * byte of spi_xfer would go out as a 16-bit frame of its own.
+ */
+int spi_xfer16(struct spi *dev, const uint16_t *tx, uint16_t *rx,
+	       size_t words);
 
 #ifdef __cplusplus
 }

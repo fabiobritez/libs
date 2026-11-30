@@ -4,6 +4,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.2.0] - sin publicar
+
+### Agregado
+
+- `spi_xfer16`: un solo `SPI_IOC_MESSAGE(1)` en palabras de 16 bits
+  (`uint16_t`, el valor tal como sale al cable, MSB primero), con las mismas
+  reglas que `spi_xfer`; hasta 2048 palabras. Es la que se usa en un bloque
+  SPI de la FPGA de 16 bits, como el del ADS7953, con una palabra por
+  llamada cuando el chip necesita CS por trama.
+- `spi_check -x ... -b 16`: cada palabra de `-w` sale con su propio
+  `spi_xfer16`; la salida muestra palabras.
+
+### Cambiado
+
+- El ejemplo del ADS7953 en `LEEME.md` usa palabras de 16 bits, una por
+  transferencia, el nodo por opción y los canales 4 y 2
+  (`1200 1100 0000 0000`).
+
 ## [0.1.0] - sin publicar
 
 ### Agregado

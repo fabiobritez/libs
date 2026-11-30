@@ -10,7 +10,8 @@
  *
  * -m changes the clock mode of each node and puts it back (no frame).
  * -x sends the frames given on the command line to one node, in the mode
- * given with -M. What comes back is printed, never checked.
+ * given with -M; with -b 16, as 16-bit words, one spi_xfer16 per word.
+ * What comes back is printed, never checked.
  *
  * Exit status: 0 if every check passed, 1 otherwise, also when no node
  * could be opened. Lines marked "ok" or "FAIL" are checks; everything else
@@ -47,6 +48,7 @@
 #define THREADS 4
 #define THREAD_ROUNDS 1000
 #define SENTINEL 0xa5
+#define SENTINEL16 0xa5a5
 #define BUFSIZ_PATH "/sys/module/spidev/parameters/bufsiz"
 #define CLK_SUMMARY "/sys/kernel/debug/clk/clk_summary"
 /* Input clock of the HPS SPI masters in the socfpga device tree. */
@@ -104,6 +106,7 @@ static struct {
 	int mode_trip;		/* -m */
 	const char *xnode;	/* -x */
 	int xmode;		/* -M, or -1 */
+	int bits;		/* -b: 8 or 16 */
 	struct op ops[OPS_MAX];
 	unsigned n_ops;
 } opt;
@@ -365,6 +368,7 @@ static void no_hardware(void)
 	struct spi *const mark = (struct spi *)&failures;
 	struct spi *d;
 	uint8_t buf[4];
+	uint16_t w[2] = { SENTINEL16, SENTINEL16 };
 	int fd, r, all;
 
 	printf("\nWithout hardware\n");
@@ -398,10 +402,12 @@ static void no_hardware(void)
 	memset(buf, SENTINEL, sizeof(buf));
 	all = spi_close(NULL) == -EINVAL && spi_lock(NULL) == -EINVAL &&
 	      spi_unlock(NULL) == -EINVAL && spi_set_mode(NULL, 0) == -EINVAL &&
-	      spi_xfer(NULL, buf, buf, 1) == -EINVAL;
+	      spi_xfer(NULL, buf, buf, 1) == -EINVAL &&
+	      spi_xfer16(NULL, w, w, 1) == -EINVAL;
 	check("every function gives -EINVAL for a NULL handle", all);
 	check("... and leaves its outputs unchanged",
-	      all_bytes(buf, sizeof(buf), SENTINEL));
+	      all_bytes(buf, sizeof(buf), SENTINEL) &&
+	      w[0] == SENTINEL16 && w[1] == SENTINEL16);
 }
 
 /* --- per node, no frame ------------------------------------------------- */
@@ -491,6 +497,8 @@ static void test_threads(struct spi *dev)
 static int test_no_frame(const char *path, struct spi *dev)
 {
 	static uint8_t big[XFER_MAX + 1];
+	static uint16_t big16[XFER_MAX / 2 + 1];
+	uint16_t w[2];
 	struct spi *const mark = (struct spi *)&failures;
 	struct spi *d2 = mark;
 	struct cfg before, after;
@@ -517,6 +525,18 @@ static int test_no_frame(const char *path, struct spi *dev)
 	check("... with outputs unchanged",
 	      all_bytes(rx, sizeof(rx), SENTINEL) &&
 	      all_bytes(big, sizeof(big), 0));
+	w[0] = w[1] = SENTINEL16;
+	all = spi_xfer16(dev, w, w, 0) == -EINVAL &&
+	      spi_xfer16(dev, NULL, NULL, 1) == -EINVAL &&
+	      spi_xfer16(dev, NULL, w, 0) == -EINVAL;
+	check("spi_xfer16: 0 words or both buffers NULL gives -EINVAL", all);
+	all = spi_xfer16(dev, big16, NULL, XFER_MAX / 2 + 1) == -EMSGSIZE &&
+	      spi_xfer16(dev, NULL, big16, XFER_MAX / 2 + 1) == -EMSGSIZE &&
+	      spi_xfer16(dev, big16, big16, (size_t)-1 / 2) == -EMSGSIZE;
+	check("spi_xfer16: more than 2048 words gives -EMSGSIZE", all);
+	check("... with outputs unchanged",
+	      w[0] == SENTINEL16 && w[1] == SENTINEL16 &&
+	      all_bytes((const uint8_t *)big16, sizeof(big16), 0));
 	all = spi_set_mode(dev, 4) == -EINVAL &&
 	      spi_set_mode(dev, UINT_MAX) == -EINVAL;
 	check("spi_set_mode above 3 gives -EINVAL", all);
@@ -538,6 +558,13 @@ static int test_no_frame(const char *path, struct spi *dev)
 		       rstr(r, str, sizeof(str)));
 		check("kernel error passed unchanged (-EFAULT)", r == -EFAULT);
 		check("... with rx unchanged", all_bytes(rx, sizeof(rx), SENTINEL));
+		w[0] = w[1] = SENTINEL16;
+		r = spi_xfer16(dev, page, w, 2);
+		printf("  spi_xfer16 with an unreadable tx: %s\n",
+		       rstr(r, str, sizeof(str)));
+		check("kernel error passed unchanged (-EFAULT)", r == -EFAULT);
+		check("... with rx unchanged",
+		      w[0] == SENTINEL16 && w[1] == SENTINEL16);
 		munmap(page, (size_t)pagesz);
 	} else {
 		printf("  unreadable tx: cannot map a page, skipped\n");
@@ -667,6 +694,43 @@ static void mode_round_trip(const char *path)
 
 /* --- -x: the frames the person asked for -------------------------------- */
 
+/*
+ * -b 16: every word of every -w is one spi_xfer16 of one word, so chip
+ * select goes up between words. Stops at the first error.
+ */
+static int frames16(struct spi *dev)
+{
+	struct timespec t0, t1;
+	unsigned k, n = 0;
+	size_t i;
+	uint16_t tx, rx;
+	int r;
+	char str[32];
+
+	for (k = 0; k < opt.n_ops; k++) {
+		const struct op *o = &opt.ops[k];
+
+		for (i = 0; i + 1 < o->len; i += 2) {
+			tx = (uint16_t)(o->tx[i] << 8 | o->tx[i + 1]);
+			rx = SENTINEL16;
+			now(&t0);
+			r = spi_xfer16(dev, &tx, &rx, 1);
+			now(&t1);
+			n++;
+			if (r) {
+				printf("  frame %u (one 16-bit word): tx 0x%04X: %s in %ld us\n",
+				       n, tx, rstr(r, str, sizeof(str)),
+				       us_between(&t0, &t1));
+				check("... rx unchanged on error", rx == SENTINEL16);
+				return 0;
+			}
+			printf("  frame %u (one 16-bit word): tx 0x%04X rx 0x%04X (not checked) in %ld us\n",
+			       n, tx, rx, us_between(&t0, &t1));
+		}
+	}
+	return 1;
+}
+
 /* What comes back is shown, never judged: a floating MISO also gives 0. */
 static void transfers(const char *path, struct spi *dev)
 {
@@ -678,8 +742,8 @@ static void transfers(const char *path, struct spi *dev)
 	int r, ok = 1;
 	char str[32];
 
-	printf("  transfers (-x): %u in mode %d, at the node's speed; rx not checked\n",
-	       opt.n_ops, opt.xmode);
+	printf("  transfers (-x): %u -w in mode %d, %d-bit words, at the node's speed; rx not checked\n",
+	       opt.n_ops, opt.xmode, opt.bits);
 
 	read_cfg(path, &c0);
 	if (c0.err) {
@@ -699,7 +763,9 @@ static void transfers(const char *path, struct spi *dev)
 		return;
 	}
 
-	for (k = 0; r == 0 && k < opt.n_ops; k++) {
+	if (opt.bits == 16)
+		ok = frames16(dev);
+	for (k = 0; opt.bits == 8 && r == 0 && k < opt.n_ops; k++) {
 		const struct op *o = &opt.ops[k];
 		uint8_t *rxp = o->kind == 'W' ? NULL : rx;
 
@@ -724,7 +790,8 @@ static void transfers(const char *path, struct spi *dev)
 		if (r)
 			ok = 0;
 	}
-	check("every spi_xfer returned 0 (rx not checked)", ok);
+	check(opt.bits == 16 ? "every spi_xfer16 returned 0 (rx not checked)" :
+	      "every spi_xfer returned 0 (rx not checked)", ok);
 
 	r = spi_set_mode(dev, cur);
 	read_cfg(path, &c1);
@@ -803,11 +870,13 @@ static void summary(const char *path, const struct node_sum *sum)
 
 static void usage(const char *argv0)
 {
-	printf("usage: %s [-n node]... [-m] [-x node -M mode {-w hex | -W hex | -r len}...]\n"
+	printf("usage: %s [-n node]... [-m] [-x node -M mode [-b 16] {-w hex | -W hex | -r len}...]\n"
 	       "  -n node   only this node; repeat for several. Default /dev/spidev0.0, 1.0, 2.0\n"
 	       "  -m        change the clock mode of each node and restore it (no frame)\n"
 	       "  -x node   send the frames below to this node: IT WRITES TO THE CHIP\n"
 	       "  -M mode   SPI mode 0-3 for those frames, required; restored afterwards\n"
+	       "  -b 16     16-bit words: -w takes words of 4 hex digits (-w 1200 or\n"
+	       "            -w 1200:1100), each one sent alone with spi_xfer16; no -W, -r\n"
 	       "  -w hex    one full-duplex frame, e.g. -w 1000 or -w 10:00\n"
 	       "  -W hex    one write-only frame (rx NULL)\n"
 	       "  -r len    one read-only frame of len bytes (tx NULL: sends zeros)\n"
@@ -910,7 +979,8 @@ static int parse(int argc, char **argv)
 	int c;
 
 	opt.xmode = -1;
-	while ((c = getopt(argc, argv, "n:mx:M:w:W:r:h")) != -1) {
+	opt.bits = 8;
+	while ((c = getopt(argc, argv, "n:mx:M:b:w:W:r:h")) != -1) {
 		switch (c) {
 		case 'n':
 			if (opt.n_nodes == NODE_MAX)
@@ -927,6 +997,11 @@ static int parse(int argc, char **argv)
 			if (parse_uint(optarg, 0, 3, &v))
 				return -1;
 			opt.xmode = (int)v;
+			break;
+		case 'b':
+			if (parse_uint(optarg, 8, 16, &v) || (v != 8 && v != 16))
+				return -1;
+			opt.bits = (int)v;
 			break;
 		case 'w':
 		case 'W':
@@ -947,6 +1022,14 @@ static int parse(int argc, char **argv)
 	 */
 	if (!opt.xnode != !opt.n_ops || !opt.xnode != (opt.xmode < 0))
 		return -1;
+	if (opt.bits == 16) {
+		if (!opt.xnode)
+			return -1;
+		/* Whole words only, and only full-duplex frames. */
+		for (v = 0; v < opt.n_ops; v++)
+			if (opt.ops[v].kind != 'w' || opt.ops[v].len % 2)
+				return -1;
+	}
 	if (!opt.n_nodes) {
 		for (v = 0; v < N_DEFAULT; v++)
 			opt.nodes[opt.n_nodes++] = default_nodes[v];
@@ -983,8 +1066,8 @@ int main(int argc, char **argv)
 		printf(" %s", opt.nodes[n]);
 	printf("%s", opt.mode_trip ? ", -m" : "");
 	if (opt.xnode)
-		printf(", -x %s -M %d with %u frame%s", opt.xnode, opt.xmode,
-		       opt.n_ops, opt.n_ops == 1 ? "" : "s");
+		printf(", -x %s -M %d -b %d with %u -w/-W/-r", opt.xnode,
+		       opt.xmode, opt.bits, opt.n_ops);
 	printf("\nbuilt with GCC %s\n", __VERSION__);
 	print_bufsiz();
 	print_dw_clock();
