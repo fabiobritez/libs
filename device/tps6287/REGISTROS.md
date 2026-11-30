@@ -962,6 +962,13 @@ el primer driver):
   marca del encapsulado dice, por ejemplo, `7B20LA0`, p65–p67). LA0, HA0 o
   JE2 cambia el rango de arranque, la tensión de arranque y si `VSET` = 60 es
   0,55 V. ¿Hay esquemático con las resistencias de VSET1/VSET2?
+  **Respuesta del dueño:** la variante que se usa en general es
+  `TPS6287B30LA0WRZVR`: 30 A, sufijo **LA0**. Arranca en el rango `01`
+  (paso de 2,5 mV, 0,4 a 1,0375 V), donde `VSET` = 60 es 0,55 V. El driver
+  se escribe y se prueba para esa variante; las HA0 y JE2 comparten el mapa
+  de registros pero arrancan en otro rango y a 0,8 V o más, y no se
+  probaron. Sigue sin saberse qué resistencias de VSET1/VSET2 tiene cada
+  placa.
 - **P2. Tensión máxima que soporta la carga** (VDDC de los DSP): el
   datasheet del regulador no la da. ¿El driver o la aplicación deben poner
   un tope de `VSET`?
@@ -980,6 +987,8 @@ el primer driver):
   fuera del bus, la librería no puede saber si la salida está encendida. Si
   está atado, una HA0/JE2 arranca en su tensión de pines sin ventana para
   escribir antes (sección 8, D10).
+  **Respuesta del dueño:** depende de la placa: a veces va fijo y a veces lo
+  maneja otro pin. El driver no puede suponer ninguno de los dos casos.
 - **P7. Codificación de `VSET`**: ¿`encode` redondea al más cercano (como en
   `pmbus`) o hacia abajo (lo más conservador para una tensión de núcleo), o
   exige un múltiplo exacto del paso?
@@ -993,6 +1002,10 @@ el primer driver):
 - **P11. PG**: ¿quién mira el PG de cada regulador (FPGA, secuenciador,
   supervisor) y qué hace si baja? Un `set_vout`, un `SWEN` = 0 o un `RESET`
   pueden bajarlo (p29).
+  **Respuesta del dueño:** depende de la placa: a veces va solo a un LED y a
+  veces a un LED y a un pin que lo monitorea. Qué pasa si baja es asunto de
+  la aplicación, no del driver. El driver documenta qué operaciones pueden
+  bajarlo.
 - **P12. V_IN de los reguladores**: limita V_OUT a V_IN − 1,5 V (p6), y la
   exactitud de ±0,8 % pide V_IN ≥ V_OUT + 1,6 V (p9).
 - **P13. Supervisión**: ¿el supervisor de la placa vigila estas tensiones de

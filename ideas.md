@@ -171,7 +171,7 @@ Configuración actual del firmware para cada canal del LTC2975:
 - `TON_RISE` 20 ms, `TON_MAX` 30 ms, OT 100 y 95 °C, UT −40 °C, `VIN_ON` 3,1 V y `VIN_OFF` 2,9 V.
 - Nominales: VDDC 0,55 V, VDDM 0,75 V, VDDA12 1,2 V, VDDA18 1,8 V.
 
-TPS6287: `VSET = (V - 0,4) / paso`. El paso es 2,5 mV con el rango de `CONTROL2[3:2]`. Para 0,55 V, `VSET` vale 60.
+TPS6287: la variante que se usa en general es `TPS6287B30LA0WRZVR` (30 A, sufijo LA0). `VSET = (V - 0,4) / paso`. El paso depende del rango de `CONTROL2[3:2]`: es 2,5 mV en el rango `01`, que es con el que arranca la LA0, y ahí `VSET` vale 60 para 0,55 V. En otro rango, ese mismo 60 es 0,475 V o 0,70 V: toda conversión entre `VSET` y voltios lee antes el rango del chip. El pin EN a veces va fijo y a veces lo maneja otro pin. El pin PG a veces va solo a un LED y a veces además a un pin que lo monitorea; cambiar la tensión por I2C puede bajarlo un instante, y qué se hace con eso es asunto de la aplicación.
 
 ## 7. Pruebas y build
 

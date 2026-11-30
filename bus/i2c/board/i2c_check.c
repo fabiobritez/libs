@@ -87,7 +87,7 @@ struct expect {
 	const char *what;
 };
 
-/* ideas.md, section 6. Looked up by address alone. */
+/* ideas.md, section 6 . Looked up by address alone. */
 static const struct expect expected[] = {
 	{ 0, 0x1c, MAX31730, 0, "MAX31730" },
 	{ 0, 0x5c, LTC2975, 0, "LTC2975 A" },

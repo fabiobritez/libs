@@ -1167,7 +1167,7 @@ issuing", p76), `MFR_FAULT_LOG_CLEAR` (175 ms ocupado, escribe EEPROM).
 
 ---
 
-## 8. Lo que usa el firmware hoy
+## 8. Lo que usa el firmware hoy (placa de referencia)
 
 Codificación: L16 con exponente −13 y L11 con el exponente más chico que
 entra, redondeo al más cercano (empate al par), como `pmbus_l16_encode` y
