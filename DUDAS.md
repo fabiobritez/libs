@@ -16,7 +16,7 @@ Cómo leer la columna "Quién":
 | # | Duda | Quién |
 |---|---|---|
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
-| 7e | `emc2305`: dos criterios de la librería donde el datasheet no define, los dos sobre el chip. Una cuenta de tacómetro en el máximo (8191) se informa como 0 RPM. Un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Son deducciones. La primera se confirma con la 24. Para la segunda no hay paso de prueba: hace falta una placa que use el algoritmo de velocidad | Medir |
+| 7e | `emc2305`: un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Es una deducción y no hay paso de prueba: hace falta una placa que use el algoritmo de velocidad | Medir |
 | 7g | `si5351`: criterios de la librería donde el datasheet y la nota AN619 no definen o se contradicen. `init` no puede identificar el chip (no tiene registro de identificación): solo comprueba que algo contesta y terminó de inicializar. El reset de un PLL conserva los bits reservados del registro 177 en vez de escribir `0xAC` como el datasheet. La salida mínima se toma en 2,5 kHz (datasheet) y no en 8 kHz (nota). ¿Están bien? | Dueño / Medir |
 
 ## Datos de las placas que faltan
@@ -49,7 +49,7 @@ placa y con qué opciones.
 | 21 | TPS6287: qué hace el chip al recibir el mismo código que ya tiene (¿inicia una rampa, mueve PG?) | Medir |
 | 22 | SX1509B: si el latch de salida guarda lo que se escribe mientras la línea es entrada (decide si hay un pulso al pasarla a salida) | Medir |
 | 23 | AD5593R: **si el chip guarda el bit de drenador abierto de un pin que todavía no es salida** (pedido por el dueño: decide el orden de `set_function`); qué hace un pin cuando ninguna función lo reclama; si cambiar el modo de carga del DAC copia valores pendientes; si releer un DAC funciona después de una lectura del ADC (el paso de ADC del programa de prueba ya lo informa); si configurar un pin cambia la función de otro que tiene dos | Medir |
-| 24 | EMC2305: las RPM que da la librería contra la velocidad real del ventilador (el datasheet se contradice sobre si la cuenta es de una vuelta o de media); qué cuenta da un canal sin ventilador | Medir |
+| 24 | EMC2305: las RPM que da la librería contra la velocidad real de un ventilador girando (el datasheet se contradice sobre si la cuenta es de una vuelta o de media). Sin medir todavía: en la corrida del 2026-11-30 ningún canal mostró un ventilador girando. Por qué el canal que debería tener ventilador leyó igual que los vacíos | Medir |
 | 25 | Si5351: qué se lee en el registro 0; si las frecuencias calculadas coinciden con las reales; los `set_` y el reset de PLL, que no se prueban en ninguna placa donde el chip alimente algo | Medir |
 
 ## Riesgos conocidos, sin acción pendiente
@@ -93,6 +93,8 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 | 6 | Tap y corte en `spi` y `mmio` | `spi` gana un tap como el de `i2c`. Corte, en ninguno. `mmio` no gana nada hasta que la herramienta de bring-up lo pida |
 | 7d | ¿`ads7953_check` pasa a usar el tap de `spi` en lugar de definir su propio `ioctl()`? | No había nada que decidir: se queda como está. Su guarda frena una trama no permitida antes de que salga y además inyecta errores; el tap solo ve la trama después de enviada |
 | — | LTC2975: `0xB5` (`MFR_LTC_RESERVED_1`) figura como legible en el datasheet y el chip real da NACK | Medido el 2026-11-30. Sale de la tabla del LTC2975 en `ltc297x` 0.1.1; en el LTC2972 `0xB5` es otro comando y se queda |
+| — | EMC2305: qué cuenta da un canal sin ventilador, y el criterio de 0 RPM de la lectura | Medido el 2026-11-30: `0xFFF0` (cuenta 8190) en los cinco canales, no el máximo 8191 que se había deducido. Con la 0.1.0 eso se informaba como 480,1 RPM. Desde `emc2305` 0.1.1 toda lectura con el byte alto en `0xFF` es 0 RPM, la misma regla que el objetivo |
+| — | LTC2975: repetir el paso `-p` con `ltc297x` 0.1.1 | Pasó (informado el 2026-11-30) |
 | 7f | Si5351: faltaba el mapa de registros | Resuelta: es un Si5351A preprogramado en 20-QFN, se bajó la nota AN619 y `device/si5351` 0.1.0 está escrita |
 | 7b | Funciones de `sx1509b` que hoy ningún ejemplo usa (escribir salidas y dirección) | Se quedan: la librería cubre el chip según el datasheet |
 | 11 | ¿Las tensiones de núcleo del LTC2975 son las mismas que las de los TPS6287? | Es de cada aplicación. El modo `configure` del ejemplo es de referencia |

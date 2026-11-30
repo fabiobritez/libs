@@ -11,7 +11,7 @@ Estado al 2026-11-30.
 | `bus/spi` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/mmio` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/pmbus` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
-| `device/ltc297x` 0.1.1 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca). La 0.1.1 saca `0xB5` de la tabla del LTC2975: el chip no acepta leerlo | dos pasadas, aplicadas; la corrección, una | el paso `-p` corrió con la 0.1.0 (ver abajo); **pendiente** repetirlo con la 0.1.1 y el resto de la guía en `device/ltc297x/LEEME.md`, sección 7 |
+| `device/ltc297x` 0.1.1 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca). La 0.1.1 saca `0xB5` de la tabla del LTC2975: el chip no acepta leerlo | dos pasadas, aplicadas; la corrección, una | el paso `-p` dio 4 `FAIL` con la 0.1.0 y pasó con la 0.1.1 (ver abajo); del resto de la guía (`device/ltc297x/LEEME.md`, sección 7) falta el detalle |
 | `device/max31730` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/max31730/LEEME.md`, sección 7 |
 | `device/tps6287` 0.1.0 | listo, para la variante LA0 (las demás no se probaron) | hecha y aplicada | **pendiente**: guía en `device/tps6287/LEEME.md`, sección 8 |
 | `bus/spi` 0.2.0 | agrega `spi_xfer16` (palabras de 16 bits) | hecha y aplicada | **pendiente** |
@@ -19,7 +19,7 @@ Estado al 2026-11-30.
 | `device/sx1509b` 0.1.0 | listo; `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/sx1509b/LEEME.md`, sección 7 |
 | `device/ad5593r` 0.2.0 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware. El programa de prueba suma el paso `-g`, que mide si el chip guarda el bit de drenador abierto | hecha y aplicada | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
 | `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
-| `device/emc2305` 0.1.0 | listo; `set_target_rpm` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/emc2305/LEEME.md`, sección 7 |
+| `device/emc2305` 0.1.1 | listo; `set_target_rpm` sin probar en hardware. La 0.1.1 informa 0 RPM en toda lectura con el byte alto en `0xFF` | hecha y aplicada; la corrección, una | el paso de solo lectura corrió con la 0.1.0 (ver abajo); **pendiente** repetirlo con la 0.1.1 y medir un ventilador girando |
 | `device/si5351` 0.1.0 | listo, para Si5351A/B/C en 10-MSOP y 20-QFN (nota AN619). Los `set_` y `reset_pll` sin probar en hardware: ningún paso de placa cambia un reloj | dos revisores, aplicada | **pendiente**: guía en `device/si5351/LEEME.md`, sección 7 |
 
 ## Resultado en la placa (2026-11-29)
@@ -60,14 +60,30 @@ vio quien mantiene este documento**.
 | ¿Cuatro hilos con páginas distintas se cruzan? | No: la prueba de hilos pasa |
 | ¿Se leen todos los registros paginados? | No: `0xB5` (`MFR_LTC_RESERVED_1`) da NACK en las cuatro páginas, y el paso da 4 `FAIL`, uno por página. El datasheet lo lista como legible |
 
-La 0.1.1 saca ese registro reservado de la tabla del LTC2975; falta repetir
-el paso. Sin informar todavía:
+La 0.1.1 saca ese registro reservado de la tabla del LTC2975, y con ella el
+paso pasó (informado el mismo día). Sin informar todavía:
 
 - si esas lecturas rechazadas dejaron marcado el bit 7 de `STATUS_CML` y
   bajaron `ALERTB` (puede verse en el `STATUS_WORD` de las páginas 1 a 3 de
   esa misma salida);
 - si `0xBC` (`MFR_LTC_RESERVED_2`), el otro reservado paginado, se leyó sin
   error: el informe no lo nombra.
+
+## Resultado en la placa: librerías de dispositivo (2026-11-30)
+
+Lo informó el dueño, en resumen: **las demás pruebas pasaron, y las
+mediciones y las correcciones salieron bien**. Falta el detalle (qué chips,
+qué pasos, si se corrieron los pasos con acuerdo, y los valores de cada
+medición): hasta
+tenerlo, la tabla de estado de arriba no se cambia para las otras librerías.
+
+Lo que sí se informó con datos, del EMC2305:
+
+| Qué se quería saber | Resultado informado |
+|---|---|
+| ¿Qué cuenta da un canal sin ventilador? | `0xFFF0` (cuenta 8190) en los cinco canales, cuatro de ellos sin ventilador. No es el máximo (8191) que se había deducido |
+| ¿Qué informaba la librería? | 480,1 RPM en los cinco, con la 0.1.0. Corregido en la 0.1.1: byte alto `0xFF` es 0 RPM |
+| ¿Las RPM son la velocidad real? | Sin medir: el canal que debería tener ventilador leyó igual que los vacíos, así que no hubo ninguna velocidad real con la que comparar |
 
 ## Cómo se corren las pruebas en la placa
 

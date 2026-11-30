@@ -343,7 +343,8 @@ frequency of 32.768 kHz": `RPM = 3932160 × m / COUNT`.
   minimum" (p38) y 3 932 160 × 1 / 8191 = 480 RPM, que es el mínimo de la
   tabla eléctrica ("Tachometer Range 480 RPM", p4). `RNG` = `01` (fábrica)
   da 960 RPM ("1000 RPM minimum"). *Deducción*: `m` multiplica la cuenta, y
-  por debajo del mínimo del rango la cuenta satura.
+  por debajo del mínimo del rango la cuenta queda cerca del tope (ver
+  "Canal sin ventilador", abajo).
 - **Contradicción** (D6): p16 dice "By default, the data represents the fan
   speed as the number of 32 kHz clock periods that occur for a single
   revolution of the fan". Una vuelta a `RPM` son `32768 × 60 / RPM`
@@ -356,10 +357,21 @@ frequency of 32.768 kHz": `RPM = 3932160 × m / COUNT`.
   en la ecuación 4-2 sin condición. Si en modo directo la cuenta no se
   multiplica por `m`, toda conversión con `RNG` ≠ `00` en modo directo está
   equivocada por ese factor (×2 con el valor de fábrica). Medir (M5).
-- **Ventilador parado** o más lento que el mínimo del rango: qué cuenta da,
-  no especificado. *Deducción*: satura en 8191 (`0xFFF8` en 16 bits), que
-  es también el valor de POR (p25). La librería lee 8191 como **0 RPM**
-  (*recomendación*; sección 8).
+- **Canal sin ventilador**, ventilador parado o más lento que el mínimo
+  del rango: qué cuenta da, el datasheet no lo especifica. **Medido** en un
+  EMC2305 real (2026-11-30, M4): los cinco canales leyeron `0xFFF0` (byte
+  alto `0xFF`, bajo `0xF0`: cuenta 8190), no el `0xFFF8` del POR (p25)
+  que esta sección suponía antes; cuatro sin ventilador conectado, y el
+  quinto, que debería tener uno, sin saber si giraba. Con `m` = 1 eso son
+  480,1 RPM, y la `0.1.0` lo informaba así.
+- **Regla de la librería** (criterio apoyado en esa medición, no un dato
+  del datasheet): todo valor con el byte alto en `0xFF` (cuentas 8160 a
+  8191) se lee como **0 RPM**, en la lectura y en el objetivo (la misma
+  regla que el objetivo ya tenía, D9). Esas cuentas valen entre 480 y
+  482 RPM × `m`, por debajo del mínimo de cada rango ("500 / 1000 / 2000 /
+  4000 RPM minimum", p38): no se pierde ninguna velocidad especificada.
+  Falta medir qué lee un canal con un ventilador girando (M5, M9) y por qué
+  el byte bajo da `0xF0` (M10).
 - `COUNT` = 0 no tiene velocidad (sería infinita); no especificado si
   puede pasar. La librería da `-ERANGE`.
 
@@ -392,8 +404,9 @@ aplica el `m` = 2 del rango de fábrica al objetivo (D7, en modo FSC).
   objetivo con el byte alto en `0xFF` se lee como apagado, 0 RPM; 0 RPM se
   escribe como `0xFFF8` (el POR, "apagado" en cualquier lectura de D9); una
   velocidad que caiga en una cuenta de 8160 a 8190 (byte alto `0xFF`) se
-  rechaza con `-ERANGE`, para no apagar un ventilador sin querer. La
-  lectura del tacómetro no sigue esta regla: ahí solo 8191 es 0 RPM.
+  rechaza con `-ERANGE`, para no apagar un ventilador sin querer. Desde la
+  `0.1.1` la lectura del tacómetro sigue la misma regla (ver "Canal sin
+  ventilador", arriba).
 
 ### `Valid TACH Count` y `Drive Fail Band`
 
@@ -937,7 +950,7 @@ Todas con el bus tomado durante toda la secuencia (`ideas.md` §3).
 
 | Función propuesta | Qué lee | Transacciones | Notas |
 |---|---|---|---|
-| `read_rpm(fan, poles)` | `Fan n Configuration 1` (rango y aristas) y 2 bytes desde `0x?E` | 2 | Ecuación 4-2 con los polos del que llama. Una sola lectura de 2 bytes desde el byte alto: coherente (sección 2). Cuenta 8191 = 0 RPM (sección 3) |
+| `read_rpm(fan, poles)` | `Fan n Configuration 1` (rango y aristas) y 2 bytes desde `0x?E` | 2 | Ecuación 4-2 con los polos del que llama. Una sola lectura de 2 bytes desde el byte alto: coherente (sección 2). Byte alto `0xFF` (cuentas 8160 a 8191) = 0 RPM (sección 3) |
 | `read_status` | `0x24`–`0x27` | 1 lectura de 4 bytes desde `0x24` | **Borra los cuatro registros** para todos. Cuatro registros seguidos, sin huecos |
 
 ### Configuración (`get_`/`set_`)
@@ -1060,7 +1073,8 @@ documento.
   (sección 3).
 - **D9.** "setting the TACH Target Register to FFh will disable the fan
   driver" (p14, p16, p45): el objetivo son dos registros y 13 bits; no dice
-  si es el byte alto en `FFh` o la cuenta 8191.
+  si es el byte alto en `FFh` o la cuenta 8191. La librería toma el byte
+  alto, y desde la `0.1.1` usa la misma regla en la lectura (sección 3).
 - **D10.** Reloj interno: "internal 32 kHz oscillator" (p14, p18); la
   ecuación usa `f_TACH` "typically 32.768 kHz" (p16). La frecuencia nominal
   del interno no está; solo su exactitud (±1 % típ., ±2 % máx., p4). La
@@ -1120,9 +1134,9 @@ documento.
 
 P1 a P4 eran sobre una placa y se sacaron; los números no se reutilizan.
 
-- **P5.** 0 RPM para la cuenta 8191 y para el objetivo "apagado"
-  (sección 3): ¿alcanza, o se prefiere un error (`-ENODATA`) para la
-  lectura saturada?
+- **P5.** 0 RPM para todo valor con el byte alto en `0xFF` (cuentas 8160
+  a 8191), en la lectura y en el objetivo "apagado" (sección 3): ¿alcanza,
+  o se prefiere un error (`-ENODATA`) para la lectura sin velocidad?
 - **P6.** ¿Hace falta soportar EMC2301/2/3? Hoy `init` los rechaza.
 
 ### 10.4 Qué conviene medir en la placa
@@ -1138,8 +1152,10 @@ sabiendo `WD_EN` (6.6).
   cada ventilador `Configuration 1` y `2`, `Gain`, `Spin Up`, `Max Step`,
   `Minimum Drive`, `Valid TACH Count`, `Drive Fail Band`, objetivo. En los
   canales que nadie configuró, sirve además para confirmar los POR (D1).
-- **M4.** `TACH n Reading` de un canal sin ventilador: ¿`0xFFF8`?
-  (sección 3).
+- **M4.** *Medida* (2026-11-30, un EMC2305 real): `TACH n Reading` leyó
+  `0xFFF0` (cuenta 8190) en los cinco canales, no `0xFFF8`; cuatro sin
+  ventilador conectado, el quinto sin saber si giraba. De ahí la regla de
+  0 RPM de la `0.1.1` (sección 3).
 - **M5.** **La conversión a RPM** (D6, D7): en un ventilador con velocidad
   conocida (dato del fabricante a 100 %, o el período de `TACH` medido con
   un osciloscopio), comparar con `read_rpm`. Hacerlo en modo directo con
@@ -1150,3 +1166,10 @@ sabiendo `WD_EN` (6.6).
   20 ms unos segundos.
 - **M8.** Primera escritura (con acuerdo): `Fan n Setting` de un ventilador
   en modo directo, con su mismo valor, sin rampa en curso.
+- **M9.** `TACH n Reading` de un canal con un ventilador que se sabe
+  girando: no se midió todavía. La única medición (M4) no distingue un
+  ventilador parado de uno ausente, y la conversión a RPM sigue sin
+  compararse con ninguna velocidad real (M5).
+- **M10.** Por qué un canal sin ventilador da el byte bajo `0xF0` (cuenta
+  8190) y no `0xF8` (8191, el POR): no se sabe. Ver si se repite tras un
+  POR, con otro `RNG` o `EDG`, y en otro chip.

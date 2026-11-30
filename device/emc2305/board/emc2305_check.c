@@ -211,13 +211,16 @@ static uint32_t own_raw(unsigned code, const uint8_t *b, size_t n)
 	return (uint32_t)b[1] << 8 | b[0];
 }
 
-/* Equation 4-2 (p16), computed here; 8191 is 0 RPM; -1 for a count of 0. */
+/*
+ * Equation 4-2 (p16), computed here; high byte 0xFF (counts 8160-8191) is
+ * 0 RPM, in a reading and in a target (header); -1 for a count of 0.
+ */
 static double own_rpm(uint32_t raw, unsigned config1, unsigned poles)
 {
 	unsigned count = raw >> 3, m = 1u << (config1 >> 5 & 3u);
 	unsigned edges = 3u + 2u * (config1 >> 3 & 3u);
 
-	if (count == 0x1fff)
+	if (raw >> 8 == 0xff)
 		return 0.0;
 	if (count == 0)
 		return -1.0;
@@ -661,8 +664,7 @@ static void values(void)
 		if (r->flags & EMC2305_REG_CONTEXT) {
 			k = tach_frames((r->code >> 4) - 2u, r->code & 0x0fu, &cfg,
 					&raw);
-			if (k && (raw >> 3 == 0x1fff ||
-				  ((r->code & 0x0fu) == O_TARGET && raw >> 8 == 0xff)))
+			if (k && raw >> 8 == 0xff)
 				want = 0.0f;
 			else if (k && raw >> 3)
 				want = (float)eq43(raw >> 3, 1u << (cfg >> 5 & 3u));
@@ -749,6 +751,8 @@ static void fans(void)
 			printf(" (reading 0x%04X, count %u, m %u, %u edges)",
 			       (unsigned)raw, (unsigned)(raw >> 3),
 			       1u << (cfg >> 5 & 3u), 3u + 2u * (cfg >> 3 & 3u));
+		if (k && raw >> 8 == 0xff)
+			printf(" (high byte 0xFF: no speed)");
 		printf("\n");
 		snprintf(name, sizeof(name),
 			 "fan %u: read_rpm, Configuration 1 and reading in one hold", fan);
@@ -765,7 +769,7 @@ static void fans(void)
 			return;
 		k = tach_frames(fan, O_TARGET, &cfg, &raw);
 		/* A target with high byte 0xFF is off (header, D9). */
-		want = !k ? -2.0 : raw >> 8 == 0xff ? 0.0 : own_rpm(raw, cfg, p);
+		want = k ? own_rpm(raw, cfg, p) : -2.0;
 		printf("    fan %u: get_target_rpm %s", fan, rstr(r, s, sizeof(s)));
 		if (!r)
 			printf(", %.1f RPM%s", (double)f,

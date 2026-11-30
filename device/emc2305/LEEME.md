@@ -4,14 +4,16 @@ Driver del EMC2305: cinco ventiladores con PWM y tacómetro, por SMBus. Entra
 en el contrato común de dispositivos (`device/ltc297x/LEEME.md`, sección 1)
 **sin cambiarlo**.
 
-- Versión: `0.1.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Versión: `0.1.1` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
 - Dependencias (`DEPENDS`): `bus/i2c`. Orden de link:
   `libemc2305.a libi2c.a -lpthread`, los `.a` por ruta.
 - Fuente de cada dirección, tamaño, formato y efecto:
   [`REGISTROS.md`](REGISTROS.md). Este documento no la repite.
 - Solo el EMC2305: `init` rechaza el EMC2301, el EMC2302 y el EMC2303
   (`REGISTROS.md`, sección 1).
-- Nada de esta versión corrió todavía contra el chip.
+- La `0.1.1` no corrió todavía contra el chip. De la `0.1.0` corrió el
+  paso de solo lectura en un EMC2305 real (2026-11-30); de ahí sale la
+  corrección de la `0.1.1` (`CHANGELOG.md`).
 
 ## 1. Cómo entra en el contrato
 
@@ -50,14 +52,17 @@ ventilador, **que el chip no sabe**. Por eso:
 - Con un ventilador para el que `EDG` no está puesto así, la velocidad real
   sale de la capa funcional, que recibe los polos (como `vref` en
   `ad5593r`).
-- La cuenta 8191 (`0xFFF8`, el valor de reset y el máximo) es **0 RPM**.
-  Que sea un ventilador parado o más lento que el mínimo del rango es una
-  deducción: el datasheet no lo dice. La cuenta 0 da `-ERANGE`.
-- **Objetivo con el byte alto en `0xFF`**: se lee como apagado, 0 RPM. Es
-  la interpretación de la librería de "set the TACH Target Register to FFh"
-  (p14, p45), que no dice qué byte (`REGISTROS.md` D9). 0 RPM se escribe
-  como `0xFFF8`, y una velocidad que caería en 8160–8190 da `-ERANGE`. La
-  lectura del tacómetro no sigue esta regla.
+- **Todo valor con el byte alto en `0xFF`** (cuentas 8160 a 8191) es
+  **0 RPM**, en la lectura y en el objetivo. Es un criterio de la librería,
+  no un dato del datasheet, apoyado en una medición sobre un chip: en un
+  EMC2305 real, un canal sin ventilador conectado leyó `0xFFF0` (cuenta
+  8190), no el `0xFFF8` del reset. Esas cuentas valen entre 480 y 482 RPM
+  × `m`, por debajo del mínimo de cada rango ("500 / 1000 / 2000 / 4000 RPM
+  minimum", p38), así que no se pierde ninguna velocidad especificada. En
+  el objetivo es además la lectura de la librería de "set the TACH Target
+  Register to FFh" (p14, p45), que no dice qué byte (`REGISTROS.md` D9).
+  0 RPM se escribe como `0xFFF8`, y una velocidad que caería en 8160–8190
+  da `-ERANGE`. La cuenta 0 da `-ERANGE`.
 - El reloj se toma como 32,768 kHz también con el oscilador interno (el
   datasheet no da otro valor nominal, `REGISTROS.md` D10).
 
@@ -191,7 +196,7 @@ escribir nada.
 | Formato | Registros | Conversión |
 |---|---|---|
 | Drive (`FMT_SCALED`, %) | `FAN_n_SETTING`, `FAN_n_MINIMUM_DRIVE` | código × 100 / 255. Codificar redondea al código más cercano (al par en el empate) y acepta medio código fuera de los extremos |
-| Tacómetro (`FMT_TACH`, `CONTEXT`, RPM) | `TACH_n_READING`, `TACH_n_TARGET` | Ecuación 4-3 con `m` del chip (sección 1). 8191 ↔ 0 RPM; en el objetivo, todo byte alto `0xFF` se lee 0 RPM. Codificar redondea a la cuenta más cercana; una cuenta fuera de 1 a 8159 da `-ERANGE` (8160–8190 tienen el byte alto en `0xFF`, que en el objetivo puede querer decir apagado, `REGISTROS.md` D9) |
+| Tacómetro (`FMT_TACH`, `CONTEXT`, RPM) | `TACH_n_READING`, `TACH_n_TARGET` | Ecuación 4-3 con `m` del chip (sección 1). Todo byte alto `0xFF` (cuentas 8160–8191) se lee 0 RPM, en la lectura y en el objetivo; 0 RPM se escribe 8191 (`0xFFF8`). Codificar redondea a la cuenta más cercana; una cuenta fuera de 1 a 8159 da `-ERANGE` (8160–8190 se leerían 0 RPM, `REGISTROS.md` sección 3 y D9) |
 | Crudo (`FMT_RAW`) | Bits, divisor, paso, `Valid TACH Count`, `Drive Fail Band`, identidad | Sin conversión. `Valid TACH Count` es una cuenta × 32 y la banda una diferencia de cuentas: `REGISTROS.md`, sección 3 |
 
 ## 4. `init`
@@ -230,10 +235,11 @@ ventilador `n`, como en el chip.
 escritura de los bytes indicados; `?` = 3 a 7, el ventilador.)
 
 - **`read_rpm`** aplica la ecuación 4-2 con los polos que pasa el que
-  llama: 0 con la cuenta 8191, el máximo (por deducción, ventilador parado
-  o más lento que el mínimo del rango: 480 RPM × `m` con 2 polos), `-ERANGE`
-  con cuenta 0. Si la lectura es válida, el datasheet no lo marca; un canal
-  sin ventilador, por la misma deducción, da 8191, igual que uno parado.
+  llama: 0 con el byte alto en `0xFF`, cuentas 8160 a 8191 (sección 1),
+  `-ERANGE` con cuenta 0. Si la lectura es válida, el datasheet no lo marca.
+  En un EMC2305 real un canal sin ventilador conectado leyó `0xFFF0`
+  (cuenta 8190), que da 0; qué lee un ventilador parado o uno girando no se
+  midió todavía (`REGISTROS.md` M9).
 - **`get_drive`**, en %, es lo que el chip aplica ahora según el datasheet
   (p37), en cualquier modo: con el algoritmo, el del algoritmo; durante una
   rampa, el paso al que va; después del watchdog, por cómo lo describe
@@ -300,9 +306,10 @@ falso.
   (el reset del drive mínimo), redondeo al par, márgenes, `-ERANGE` y NaN.
 - Tacómetro, por `src/format.h` (el mismo código que usan `read_value` y la
   capa funcional): los campos `RNG` y `EDG` (reset `0x2B` = `m` 2, 5
-  aristas), la ecuación 4-3 con `m` 1, 2, 4 y 8, los mínimos de rango
-  (480 y 960 RPM), la equivalencia de la ecuación 4-2 con aristas y polos de
-  la tabla 4-7, los multiplicadores 0,5/1,5/2 cuando no coinciden, 8191 ↔ 0,
+  aristas), la ecuación 4-3 con `m` 1, 2, 4 y 8, la menor velocidad que
+  se informa (la cuenta 8159: 481,9 y 963,9 RPM con `m` 1 y 2), la
+  equivalencia de la ecuación 4-2 con aristas y polos de la tabla 4-7, los multiplicadores 0,5/1,5/2 cuando no coinciden, el byte
+  alto `0xFF` (8160, 8189, 8190 = `0xFFF0`, 8191) → 0 y 0 → 8191,
   las cuentas 1 a 8159 ida y vuelta con cada `m` y 1 a 4 polos, y los
   errores.
 - Todas las funciones con una instancia en cero, con otro `magic`, sin bus y
@@ -433,7 +440,7 @@ Los de `prebuilt/armv7/`, que sube quien orquesta las pruebas (junto con la
 fila de esta pieza en `docs/LAB.md`): `emc2305_check` (dinámico) y
 `emc2305_check_static`, con sus sumas en `prebuilt/armv7/MD5SUMS` y el
 commit del que salieron en `prebuilt/armv7/VERSION`. El programa imprime el
-commit en su primera línea (`emc2305_check 0.1.0+<commit> ...`), y tiene que
+commit en su primera línea (`emc2305_check 0.1.1+<commit> ...`), y tiene que
 ser el mismo. Si los binarios no están, o el commit no coincide, parar y
 avisar: no compilarlos en el lab ni usar binarios de otro lado.
 
@@ -483,14 +490,15 @@ tail -n 14 emc_1.txt
 ```
 
 **Si está bien.** La primera línea es
-`emc2305_check 0.1.0+<hash> (i2c 0.1.0+<hash>)` y la segunda termina en
+`emc2305_check 0.1.1+<hash> (i2c 0.1.0+<hash>)` y la segunda termina en
 `level read_only (no writes, no read that clears)`. Después:
 
 ```
 SUMMARY vectors_and_arguments failed=0
 ```
 
-y luego (los valores son los del chip; acá, los de reset):
+y luego (los valores son los del chip; acá, los de reset, salvo la lectura
+del tacómetro, que es la medida en un canal sin ventilador):
 
 ```
 Chip at 0x4D
@@ -502,7 +510,7 @@ Chip at 0x4D
   init: reads 0xFE and then 0xFD, one byte each, nothing else    ok
     Manufacturer ID 0x5D, Product ID 0x34
   ...
-    TACH_1_READING                 0x3E: 0xFFF8 (count 8191)
+    TACH_1_READING                 0x3E: 0xFFF0 (count 8190)
   ...
     71 registers read; Fan Status, Fan Stall, Fan Spin and Drive Fail Status NOT read
   every descriptor is in the program's map with its size         ok
@@ -512,7 +520,7 @@ Chip at 0x4D
     Product Features 0x28: ADR 5 (address 0x4D), FSP 0
   Product Features: ADR is the address of the chip               ok
   ...
-    fan 1: read_rpm (2 poles) 0, 0.0 RPM (reading 0xFFF8, count 8191, m 2, 5 edges)
+    fan 1: read_rpm (2 poles) 0, 0.0 RPM (reading 0xFFF0, count 8190, m 2, 5 edges) (high byte 0xFF: no speed)
   ...
   threads: each reading right after its Configuration 1, own fan ok
     0 writes in the read-only part
@@ -525,7 +533,7 @@ Y al final, las líneas `SUMMARY` (con los valores de este chip):
 ```
 SUMMARY addr=0x4D state=ok manufacturer_id=0x5D product_id=0x34 revision=0x80 init_reads=2 init_writes=0 read_only_writes=0 level=read_only status=skipped write=skipped failed=0
 SUMMARY config configuration=0x40 mask=0 dis_to=1 wd_en=0 dreck=0 useck=0 interrupt_enable=0x00 polarity=0x00 output=0x00 basef45=0x00 basef123=0x00 software_lock=0x00 product_features=0x28 adr=5 fsp=0
-SUMMARY fan1 setting=0x00 drive=0.0000 config1=0x2B mode=direct range_m=2 edges=5 poles=2 poles_from=edges reading=0xFFF8 rpm=0.0 target=0xFFF8 target_rpm=0.0 valid_tach=0xF5 config2=0x28 gain=0x2A spin_up=0x19 max_step=0x10 min_drive=0x66 divide=0x01 drive_fail_band=0x0000
+SUMMARY fan1 setting=0x00 drive=0.0000 config1=0x2B mode=direct range_m=2 edges=5 poles=2 poles_from=edges reading=0xFFF0 rpm=0.0 target=0xFFF8 target_rpm=0.0 valid_tach=0xF5 config2=0x28 gain=0x2A spin_up=0x19 max_step=0x10 min_drive=0x66 divide=0x01 drive_fail_band=0x0000
 (una línea por ventilador, fan1 a fan5)
 SUMMARY bus=1 open=ok chips_tested=1
 
@@ -534,8 +542,11 @@ exit=0
 ```
 
 La configuración, los drives, las RPM y `revision` son datos del chip, no
-fallas. Un canal sin ventilador lee `reading=0xFFF8` y `rpm=0.0`, igual que
-un ventilador parado. **Una RPM que no coincide con la velocidad real del
+fallas. En un EMC2305 real, un canal sin ventilador leyó `reading=0xFFF0`;
+con la `0.1.1` informa `rpm=0.0` (todo byte alto `0xFF` es 0 RPM). Con
+binarios de la `0.1.0` ese mismo canal informaba 480,1 RPM × `m` (480,1
+con `m` = 1): no es una falla del chip. Qué lee un ventilador parado no se
+midió. **Una RPM que no coincide con la velocidad real del
 ventilador no la detecta esta prueba**: anotarla si se conoce la real
 (`REGISTROS.md` M5, D6, D7).
 
@@ -725,8 +736,9 @@ usa.
 
 Lo que el proyecto necesita de esta prueba (`REGISTROS.md`, sección 10.4):
 la identidad (M1), `Product Features` (M2), la configuración que encontró
-(`SUMMARY config` y las cinco `SUMMARY fanN`: M3), la lectura de un canal
-sin ventilador (M4), con `-s` el estado (M6), y, si se conoce la velocidad
+(`SUMMARY config` y las cinco `SUMMARY fanN`: M3), la lectura de cada
+canal, con ventilador y sin él, y si el ventilador giraba (M4 ya se midió
+una vez; M9, M10), con `-s` el estado (M6), y, si se conoce la velocidad
 real de algún ventilador, compararla con `rpm=` (M5).
 
 ### 7.8 Planilla

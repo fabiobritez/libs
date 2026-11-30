@@ -40,7 +40,7 @@ extern "C" {
 
 #define EMC2305_VERSION_MAJOR 0
 #define EMC2305_VERSION_MINOR 1
-#define EMC2305_VERSION_PATCH 0
+#define EMC2305_VERSION_PATCH 1
 
 /* Fans are numbered 1 to 5, as in the datasheet (PWM1, Fan 1 Setting). */
 #define EMC2305_FANS 5
@@ -177,15 +177,15 @@ int emc2305_update_reg(struct emc2305 *dev, const struct emc2305_reg *reg,
  * write_value read RNG of Fan n Configuration 1 in the same hold of the bus
  * and convert with equation 4-3 of the datasheet, RPM = 3932160 * m /
  * count, which assumes EDG is set for the fan's poles (the datasheet's
- * table 4-7). With another fan, emc2305_read_rpm takes the poles. The
- * count 8191 (0xFFF8, the reset value, the most the count holds) is 0 RPM:
- * presumably a stopped fan or one slower than the range, which the
- * datasheet does not say. A target with its high byte at 0xFF reads as 0
- * RPM, off: "set the TACH Target Register to FFh" turns the fan off, and
- * the datasheet does not say which byte; this is the library's reading. 0
- * RPM is written as 0xFFF8. A count of 0 gives -ERANGE; so does a speed
- * whose count would not fit, or would fall in 8160 to 8190 (high byte
- * 0xFF). Nothing is kept in the instance.
+ * table 4-7). With another fan, emc2305_read_rpm takes the poles. A value
+ * with its high byte at 0xFF (counts 8160 to 8191) reads as 0 RPM, in a
+ * reading and in a target. This is the library's rule, not the datasheet's:
+ * a channel with no fan read 0xFFF0 (count 8190) on one real chip; "set the
+ * TACH Target Register to FFh" turns the fan off and does not say which
+ * byte; and these counts are 480 to 482 RPM times m (equation 4-3), below the
+ * minimum of every range. 0 RPM is written as 0xFFF8 (8191, the reset value). A count
+ * of 0 gives -ERANGE; so does a speed whose count would not fit, or would
+ * fall in 8160 to 8190. Nothing is kept in the instance.
  */
 int emc2305_decode(const struct emc2305 *dev, const struct emc2305_reg *reg,
 		   uint32_t raw, float *val);
@@ -207,8 +207,8 @@ int emc2305_write_value(struct emc2305 *dev, const struct emc2305_reg *reg,
 
 /*
  * read_rpm: the speed the tachometer measures, from TACH n Reading. 0 when
- * the count is 8191, the most it holds (presumably a stopped fan or one
- * slower than the minimum of the range); -ERANGE for a count of 0.
+ * the high byte is 0xFF, counts 8160 to 8191 (a channel with no fan and,
+ * presumably, a fan slower than the minimum of the range); -ERANGE for a count of 0.
  */
 int emc2305_read_rpm(struct emc2305 *dev, unsigned fan, unsigned poles,
 		     float *rpm);
@@ -233,7 +233,7 @@ int emc2305_set_drive(struct emc2305 *dev, unsigned fan, float percent);
 
 /*
  * get_target_rpm / set_target_rpm: TACH n Target, the speed the algorithm
- * holds, converted as read_rpm. A target with its high byte at 0xFF reads
+ * holds, converted as read_rpm: a target with its high byte at 0xFF reads
  * as 0 RPM (off, see the values above); 0 RPM is written as 0xFFF8, which
  * turns the fan off with the algorithm on.
  * set_target_rpm changes the fan's speed when the algorithm is on (from 0,

@@ -92,8 +92,9 @@ programa sigue con la siguiente; sale con 1 si alguna falló.
   comentarios de `board.c`. `VOUT_MAX` es igual a la falla de sobretensión,
   para que ningún comando la supere.
 - Las RPM salen de los polos de `board.c`, que son marcadores: con otros
-  polos el número está mal. 0 RPM es la cuenta máxima del tacómetro: un
-  ventilador parado, uno más lento que el rango o un canal sin ventilador.
+  polos el número está mal. 0 RPM es una lectura con el byte alto en `0xFF`: un
+  canal sin ventilador y, por deducción, un ventilador parado o más lento
+  que el rango.
 - Una temperatura remota vale solo si la lectura anterior de Diode Fault
   Status (de este programa o de cualquier otro) fue hace al menos un ciclo de
   conversión (350 ms), y nunca antes de la primera conversión. Leer ese

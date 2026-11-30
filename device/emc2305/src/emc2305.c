@@ -378,10 +378,6 @@ static int decode_with(const struct emc2305_reg *reg, uint32_t raw,
 		fmt_drive_decode((uint8_t)raw, val);
 		return 0;
 	}
-	if ((reg->code & 0x0fu) == O_TARGET && fmt_target_off(raw)) {
-		*val = 0.0f;
-		return 0;
-	}
 	return fmt_tach_decode(raw >> 3, 5, fmt_range_m(config1), 2, val);
 }
 
@@ -521,9 +517,7 @@ static int read_tach(struct emc2305 *dev, unsigned fan, unsigned offset,
 	if (!r)
 		r = raw_read(dev, fan_reg(fan, offset), &raw);
 	r = unlock(dev, r);
-	if (!r && offset == O_TARGET && fmt_target_off(raw))
-		f = 0.0f;
-	else if (!r)
+	if (!r)
 		r = fmt_tach_decode(raw >> 3, fmt_edges(cfg), fmt_range_m(cfg),
 				    poles, &f);
 	if (!r)

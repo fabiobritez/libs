@@ -4,6 +4,24 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.1.1] - sin publicar
+
+### Corregido
+
+- La lectura del tacómetro (`read_rpm`, `read_value` de `TACH_n_READING`)
+  informa 0 RPM para todo valor con el byte alto en `0xFF` (cuentas 8160 a
+  8191), la misma regla que ya usaba el objetivo. Antes solo la cuenta 8191
+  (`0xFFF8`) daba 0. En un EMC2305 real (medido el 2026-11-30, con el paso
+  de solo lectura de `emc2305_check`) los cinco canales leyeron `0xFFF0`
+  (cuenta 8190), y la `0.1.0` informó 480,1 RPM en todos (`m` = 1); cuatro
+  no tenían ventilador conectado. Es un criterio de la librería, no un dato
+  del datasheet: esas cuentas valen entre 480 y 482 RPM × `m`, por debajo
+  del mínimo de cada rango (p38). La codificación no cambia: 0 RPM se
+  escribe `0xFFF8`, y una velocidad que caería en 8160–8190 da `-ERANGE`.
+  Una cuenta 0 leída sigue dando `-ERANGE`. `emc2305_check` compara con la regla nueva. Falta repetir
+  el paso con esta versión, y medir un canal con un ventilador girando.
+  `REGISTROS.md` sección 3, M4, M9 y M10.
+
 ## [0.1.0] - sin publicar
 
 ### Agregado

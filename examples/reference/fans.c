@@ -41,8 +41,8 @@ int fans_report(struct emc2305 *dev)
 			return r;
 		}
 		/*
-		 * 0 RPM is the most the count holds: a stopped fan, one slower
-		 * than the range, or no fan on the channel.
+		 * 0 RPM is a count with high byte 0xFF: no fan on the channel
+		 * and, presumably, a stopped fan or one slower than the range.
 		 */
 		printf("%-14s drive %6.2f %%  %8.1f RPM\n", fans[i].name,
 		       (double)drive, (double)rpm);

@@ -52,11 +52,13 @@ static int fmt_drive_encode(float val, uint8_t *code)
 
 /*
  * Tachometer count (13 bits, raw >> 3) and RPM, equation 4-2:
- * RPM = (edges - 1) * m * 32768 * 60 / (poles * count). 8191, the reset
- * value and the most the count holds, is 0 RPM both ways: a stopped fan or
- * one slower than the range, and the target that turns the fan off. A
- * speed is never encoded to 8160-8191, whose high byte 0xFF a target may
- * take as off (REGISTROS.md D9).
+ * RPM = (edges - 1) * m * 32768 * 60 / (poles * count). A count of 8160 to
+ * 8191 (high byte 0xFF) is 0 RPM, in a reading and in a target: a channel
+ * with no fan reads 0xFFF0 on one real chip, and the target is off with
+ * "FFh" (p14, p45), which names no byte (REGISTROS.md section 3, D9).
+ * These counts are 480 to 482 RPM times m (equation 4-3), below each
+ * range's minimum (p38). 0 RPM is encoded as 8191, the reset value; a speed is never
+ * encoded to 8160-8191.
  */
 #define FMT_TACH_OFF 0x1fffu
 #define FMT_TACH_TOP 0x1fdfu
@@ -73,24 +75,15 @@ static unsigned fmt_edges(uint32_t config1)
 	return 3u + 2u * (config1 >> 3 & 3u);
 }
 
-/*
- * A target with its high byte at 0xFF: off, the library's reading of "set
- * the TACH Target Register to FFh" (p14, p45), which names no byte.
- */
-static int fmt_target_off(uint32_t raw)
-{
-	return (raw >> 8) == 0xffu;
-}
-
 static int fmt_tach_decode(unsigned count, unsigned edges, unsigned m,
 			   unsigned poles, float *rpm)
 {
-	if (count == FMT_TACH_OFF) {
+	if (count == 0 || count > FMT_TACH_OFF)
+		return -ERANGE;
+	if (count > FMT_TACH_TOP) {
 		*rpm = 0.0f;
 		return 0;
 	}
-	if (count == 0 || count > FMT_TACH_OFF)
-		return -ERANGE;
 	*rpm = (float)((double)(edges - 1u) * (double)m * FMT_TACH_CLOCK_MIN /
 		       ((double)poles * (double)count));
 	return 0;

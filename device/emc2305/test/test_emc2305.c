@@ -386,10 +386,11 @@ static void test_tach_format(void)
 		     f == (float)(960 * m);
 	check("4096 counts, 5 edges, 2 poles: 960 RPM times m (1, 2, 4, 8)", ok);
 
-	ok = fmt_tach_decode(8190, 5, 1, 2, &f) == 0 && f > 480.0f && f < 480.2f &&
-	     fmt_tach_decode(8190, 5, 2, 2, &g) == 0 && g > 960.0f && g < 960.3f &&
+	/* 8159, the last count with a speed: 481.9 RPM times m, under p38. */
+	ok = fmt_tach_decode(8159, 5, 1, 2, &f) == 0 && f > 481.9f && f < 482.0f &&
+	     fmt_tach_decode(8159, 5, 2, 2, &g) == 0 && g > 963.8f && g < 963.9f &&
 	     fmt_tach_decode(7840, 5, 2, 2, &f) == 0 && f > 1003.0f && f < 1003.2f;
-	check("range minimum 480 RPM (p4) with m 1, 960 with m 2; 0xF5 valid count 1003",
+	check("count 8159: 481.9 RPM with m 1, 963.9 with m 2; 0xF5 valid count 1003",
 	      ok);
 
 	ok = fmt_tach_encode(3000.0f, 5, 1, 2, &count) == 0 && count == 1311 &&
@@ -403,17 +404,26 @@ static void test_tach_format(void)
 	     (count << 3) == 0x51e8 && (count << 3) >> 8 == 0x51;
 	check("3000 RPM, m 2 (the reset range): 2621, high byte 0x51 (p14)", ok);
 
-	/* A target with high byte 0xFF is off; other bytes are not (D9). */
-	ok = fmt_target_off(0xfff8) && fmt_target_off(0xffe8) &&
-	     fmt_target_off(0xff00) && !fmt_target_off(0xfef8) &&
-	     !fmt_target_off(0x51e8);
-	check("target: high byte 0xFF (0xFF00-0xFFF8) is off, 0xFEF8 is not", ok);
+	/*
+	 * High byte 0xFF (counts 8160-8191) is 0 RPM, reading and target:
+	 * 0xFFF0 (8190) is what a channel with no fan read on a real chip.
+	 */
+	ok = 1;
+	for (m = 1; m <= 8 && ok; m *= 2)
+		ok = fmt_tach_decode(0xff00 >> 3, 5, m, 2, &f) == 0 && f == 0.0f &&
+		     fmt_tach_decode(0xffe8 >> 3, 5, m, 2, &f) == 0 && f == 0.0f &&
+		     fmt_tach_decode(0xfff0 >> 3, 5, m, 2, &f) == 0 && f == 0.0f &&
+		     fmt_tach_decode(0xfff8 >> 3, 5, m, 2, &f) == 0 && f == 0.0f &&
+		     fmt_tach_decode(0xfef8 >> 3, 5, m, 2, &f) == 0 &&
+		     f == (float)eq43(8159, m);
+	check("high byte 0xFF (8160, 8189, 8190 = 0xFFF0, 8191) is 0 RPM; 0xFEF8 is not",
+	      ok);
 
 	/* Matched edges and poles all reduce to equation 4-3. */
 	ok = 1;
 	for (k = 0; k < 4 && ok; k++)
 		for (m = 1; m <= 8 && ok; m *= 2)
-			for (count = 1; count < FMT_TACH_OFF && ok; count += 7) {
+			for (count = 1; count <= FMT_TACH_TOP && ok; count += 7) {
 				ok = fmt_tach_decode(count, matched[k][0], m,
 						     matched[k][1], &f) == 0 &&
 				     f == (float)eq43(count, m);
@@ -433,8 +443,10 @@ static void test_tach_format(void)
 	check("2 poles with 9, 3, 7 edges: 2, 0.5, 1.5 times (table 4-7)", ok);
 
 	ok = fmt_tach_decode(FMT_TACH_OFF, 5, 2, 2, &f) == 0 && f == 0.0f &&
+	     fmt_tach_decode(8160, 9, 8, 1, &f) == 0 && f == 0.0f &&
 	     fmt_tach_encode(0.0f, 9, 8, 1, &count) == 0 && count == 0x1fff;
-	check("count 8191 (0xFFF8, reset) is 0 RPM, and 0 RPM is 8191", ok);
+	check("counts 8160 and 8191 (0xFFF8, reset) are 0 RPM, and 0 RPM is 8191",
+	      ok);
 
 	/* Every count encodes back, for every m and matched edges and poles. */
 	ok = 1;
@@ -465,9 +477,9 @@ static void test_tach_format(void)
 	check("count 0, over 13 bits, negative, too fast or slow: -ERANGE; NaN -EINVAL",
 	      ok);
 
-	/* 8160-8190 have the high byte 0xFF a target may take as off. */
-	ok = fmt_tach_decode(8160, 5, 1, 2, &f) == 0 &&
-	     fmt_tach_encode(f, 5, 1, 2, &count) == -ERANGE &&
+	/* 8160-8190 have the high byte 0xFF, read as 0 RPM. */
+	ok = fmt_tach_encode((float)eq43(8160, 1), 5, 1, 2, &count) == -ERANGE &&
+	     fmt_tach_encode((float)eq43(8190, 1), 5, 1, 2, &count) == -ERANGE &&
 	     fmt_tach_decode(8159, 5, 1, 2, &g) == 0 &&
 	     fmt_tach_encode(g, 5, 1, 2, &count) == 0 && count == 8159;
 	check("a speed that encodes to 8160-8190 is -ERANGE; 8159 is the last", ok);

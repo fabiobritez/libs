@@ -101,13 +101,13 @@ sin copiar código del firmware.
 | Pieza | Guía | Estado |
 |---|---|---|
 | Transportes (`i2c`, `spi`, `mmio`, `pmbus`) | [`PRUEBA_EN_PLACA.md`](PRUEBA_EN_PLACA.md) | Corrida una vez; ver [`PENDIENTES.md`](../PENDIENTES.md) |
-| `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | El paso `-p` corrió con la 0.1.0 y dio 4 `FAIL`: el chip no acepta leer `0xB5`. La 0.1.1 ya no lo lee. Repetir con los binarios nuevos |
+| `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | El paso `-p` dio 4 `FAIL` con la 0.1.0 (el chip no acepta leer `0xB5`) y pasó con la 0.1.1 |
 | `device/max31730` (MAX31730) | [`device/max31730/LEEME.md`](../device/max31730/LEEME.md), sección 7 | Sin correr |
 | `device/tps6287` (TPS6287B, variante LA0) | [`device/tps6287/LEEME.md`](../device/tps6287/LEEME.md), sección 8 | Sin correr |
 | `device/sx1509b` (SX1509B) | [`device/sx1509b/LEEME.md`](../device/sx1509b/LEEME.md), sección 7 | Sin correr |
 | `device/ad5593r` (AD5593R) | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8 | Sin correr |
 | `device/ads7953` (ADS7953) | [`device/ads7953/LEEME.md`](../device/ads7953/LEEME.md), sección 7 | Sin correr |
-| `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Sin correr |
+| `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Corrió el paso de solo lectura con la 0.1.0: un canal sin ventilador se informaba como 480,1 RPM. Corregido en la 0.1.1; repetir con los binarios nuevos |
 | `device/si5351` (Si5351A/B/C, 10-MSOP y 20-QFN) | [`device/si5351/LEEME.md`](../device/si5351/LEEME.md), sección 7 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
@@ -121,8 +121,8 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 | Chip | Qué se quiere saber | Cómo |
 |---|---|---|
 | AD5593R | Si el chip guarda el bit de drenador abierto de un pin que todavía no es salida | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8.9 (opción `-g`). Escribe un registro: **con acuerdo**, en un pin sin nada conectado que elige la persona responsable. El datasheet no dice qué efecto tiene ese bit en un pin que no es salida |
-| EMC2305 | Si las RPM que da la librería son la velocidad real del ventilador | Paso 1 (solo lectura). Anotar el `rpm=` de cada canal junto a la velocidad conocida de ese ventilador (la que informa el firmware, o la nominal de su hoja de datos) y sus polos |
-| EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Paso 1 (solo lectura). Anotar el `reading=` de esos canales, diciendo cuál es cada caso |
+| EMC2305 | Si las RPM que da la librería son la velocidad real del ventilador. **Sigue sin medir**: hace falta un canal con un ventilador girando | Paso 1 (solo lectura). Anotar el `rpm=` de cada canal junto a la velocidad conocida de ese ventilador (la que informa el firmware, o la nominal de su hoja de datos) y sus polos |
+| EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Medido sin ventilador: `0xFFF0` en los cinco canales de un chip (con un ventilador detenido, sin medir). Con la 0.1.0 el programa lo informaba como 480,1 RPM; desde la 0.1.1 informa 0. Falta saber por qué el canal que debería tener ventilador leyó lo mismo: anotar su `setting=`, su `mode=` y si el ventilador giraba a la vista |
 | LTC2975 | Si las lecturas de `0xB5` que el chip rechazó con la 0.1.0 dejaron una falla marcada | Primero, de la salida de `-p` que ya existe: el valor de `STATUS_WORD` de cada página y la línea de `MFR_LTC_RESERVED_2` (`0xBC`). Después, paso de solo lectura en cada LTC2975 donde se corrió `-p` con los binarios anteriores: anotar `STATUS_CML` y `MFR_PADS`, y decir si desde entonces hubo corte de alimentación o corrió el firmware (si lo hubo, el dato no sirve) |
 | Si5351 | Qué se lee en el registro 0 (bits reservados y revisión) y si las frecuencias calculadas son las reales | Paso 1 (solo lectura), pasando la frecuencia del cristal. Anotar el registro 0 y, por cada salida, la frecuencia que informa el programa junto a la que la placa espera en ese reloj |
 
