@@ -74,7 +74,8 @@ Reglas del contrato:
 
 - **La instancia la declara la aplicación** (Go la reserva con `C.calloc`).
   El contrato exige un `unsigned magic`, que pone `init`; con `bus pmbus` o
-  `bus i2c`, además `struct i2c *bus` y `unsigned addr`. El resto es de cada
+  `bus i2c`, además `struct i2c *bus` y `unsigned addr`; con `bus spi`,
+  `struct spi *bus`, sin dirección, e `init(dev, bus)`. El resto es de cada
   chip, en cualquier orden (este agrega `model`, `channels` y `special_id`).
   Sin el `magic`, toda función da `-EINVAL`. Los campos son de solo lectura
   para la aplicación.
@@ -125,8 +126,8 @@ Reglas del contrato:
 propios de cada chip. Un registro con `CONTEXT` lleva el formato con que lo
 convierte `read_value` (acá `FMT_SCALED`). El contrato se revisa con cada
 chip nuevo hasta que el firmware adopte las librerías (`ideas.md`, sección
-3); lo que se sabe que va a necesitar revisión es la firma de `init` de un
-chip SPI o MMIO (hoy `init(dev, bus, addr)` para todos).
+3); un chip SPI ya entró (`ads7953`, con `init(dev, bus)` y sin niveles); queda
+por definir la forma de un chip MMIO.
 
 Lo que la parte que corre de `test/contract.c` prueba de verdad: punteros
 nulos. Las funciones que reciben un descriptor lo reciben `NULL`, así que

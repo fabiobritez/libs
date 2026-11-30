@@ -62,9 +62,8 @@ está el chip las tramas tienen que ir como palabras de 16 bits.
     después de pedir el canal.
 - En este documento **una trama es una llamada de transferencia con una sola
   palabra de 16 bits** (`DI15` en el bit 15 de lo que se manda, `DO15` en el
-  bit 15 de lo que vuelve). La librería `spi` está agregando esa función
-  (palabras `uint16_t`, una transferencia por llamada); la forma exacta de
-  la API es de esa librería.
+  bit 15 de lo que vuelve). Es `spi_xfer16` de `spi` 0.2.0 (palabras
+  `uint16_t`, una transferencia por llamada), con una sola palabra.
 - Las discrepancias del datasheet están en la sección 11.1 (D1, D2...), las
   preguntas para el dueño en la 11.3 (P1...) y lo que conviene medir en la
   11.4 (M1...).
@@ -801,14 +800,16 @@ Reglas comunes (*recomendación*, sobre `bus/spi/LEEME.md`):
   canal y leer dos tramas después): si otro hilo mete una trama en el medio,
   cambia el canal elegido o avanza la secuencia, y el dato que se devuelve es
   de otro canal. Con Go, la secuencia entera en una sola función C.
-- Antes de la primera trama, bajo el mismo lock, `spi_set_mode(dev, 0)`: el
-  modo es estado del nodo. En el bloque de la FPGA el modo es fijo; si el
-  nodo informa 0, la llamada no escribe nada (`bus/spi/LEEME.md`).
+- El modo SPI: la librería no lo fija ni lo consulta. Si el nodo lo
+  necesita, la aplicación llama una vez a `spi_set_mode(bus, 0)`; en el
+  bloque de la FPGA el modo ya es 0 y la llamada no escribe nada
+  (`bus/spi/LEEME.md`).
 - **Control del nibble**: con `DI04` = 0, comprobar en cada respuesta que el
   nibble alto sea el canal pedido. Comprueba que la respuesta corresponde al
   canal pedido: detecta una trama ajena metida en la secuencia, un `DI04` = 1
-  que dejó otro, una latencia distinta de la esperada o un orden de bytes
-  equivocado. **No prueba que el chip esté presente**: con la línea de datos
+  que dejó otro o un orden de bytes equivocado. **No detecta una latencia
+  distinta** cuando se lee un solo canal (las tramas de «continuar» repiten
+  el canal), y **no prueba que el chip esté presente**: con la línea de datos
   pegada a 0, pedir el canal 0 devuelve canal 0 y código 0, y pasa el
   control.
 
@@ -875,12 +876,14 @@ pierde.
 | Función | Qué hace | Tramas (todas bajo `spi_lock`) |
 |---|---|---|
 | `ads7953_read_code(dev, channel, &code)` | Código de 12 bits de un canal | 3 (sección 7) |
-| `ads7953_read_codes(dev, channels, n, codes)` | Códigos de n canales en orden | n + 2 |
 | `ads7953_code_to_volts(code, vref, range, &volts)` | Función pura: código a voltios (sección 6) | ninguna |
 
 - `channel` de 0 a 15; fuera de eso `-EINVAL` sin tocar el bus.
-- Si el nibble alto de una respuesta no es el canal esperado, error
-  (`-EIO` o el que decida el proyecto) y las salidas no cambian. Ese control
+- La librería lee un canal por llamada, como el firmware: varios canales los
+  lee la aplicación en un bucle. La lectura encadenada de la sección 7 queda
+  como descripción del chip.
+- Si el nibble alto de una respuesta no es el canal esperado, `-EBADMSG` y
+  las salidas no cambian. Ese control
   supone `DI04` = 0 (abajo) y dice que la respuesta es del canal pedido, no
   que haya un chip (sección 7).
 - No hay `read_volts` que hable con el chip: los voltios dependen de V_REF y
@@ -929,7 +932,8 @@ hardware) y la aplicación declara qué chip hay en cada nodo. B promete una
 identificación que no da. C escribe, y saca al chip del modo en que lo dejó
 otro programa. **La comprobación de que el chip responde como se espera (C)
 la hace el programa de placa**, en un nivel con acuerdo. `spi_set_mode` no va
-en `init` sino al comienzo de cada secuencia (sección 7).
+en la librería: si el nodo lo necesita, la aplicación lo llama una vez
+(sección 7).
 
 ---
 
@@ -1151,24 +1155,14 @@ el chip esté en el bloque de 16 bits.
 
 ### 11.2 Diferencias con la documentación del proyecto
 
-- **`bus/spi/LEEME.md`, ancho del bloque de la FPGA**: dice «Altera, el ancho
-  del IP tiene que ser 8 bits para que una palabra sea un byte». Según el
-  dato informado, el bloque del ADC es de 16 bits. Para este chip hace falta
-  la transferencia de palabras de 16 bits (sección 10), que la librería `spi`
-  está agregando.
-- **`bus/spi/LEEME.md`, ejemplo de `-x`**: manda `1280`, `1180`, `1280`,
-  `1280` como tramas de 2 bytes con palabras de 8 bits en `spidev2.0`. Con
-  el bloque de 16 bits, cada byte sale como una trama propia (sección 10):
-  ocho tramas de «continuar» (si los bits altos van en 0), y las respuestas
-  son bytes bajos de ocho conversiones. No escribe nada, pero tampoco prueba
-  lo que dice: los nibbles 5 y 3 no van a aparecer. Hay que rehacerlo con
-  palabras de 16 bits. Además usa canales impares; con palabras de 16 bits da
-  igual, pero un segundo byte `0x80` suelto es «entrar a programar Auto-1»
-  en cualquier esquema donde un byte llegue como comando: canales pares
-  (`0x1200`, `0x1100`) son más seguros en una prueba.
+- **`bus/spi/LEEME.md`, ancho del bloque de la FPGA**: resuelto. Ya describe
+  el bloque de 16 bits y `spi_xfer16` (`spi` 0.2.0), que es la transferencia
+  que usa este chip (sección 10).
+- **`bus/spi/LEEME.md`, ejemplo de `-x`**: resuelto. Ahora usa
+  `-b 16 -w 1200 -w 1100 -w 0000 -w 0000`, una palabra por llamada, con
+  canales pares.
 - **`bus/spi/LEEME.md`** describe bien el modo (0), la latencia (N + 2) y el
-  significado de `DI04`: coincide con este documento. «Una trama de 16 SCLK
-  [...] es exactamente un `spi_xfer` de 2 bytes» deja de valer en este nodo.
+  significado de `DI04`: coincide con este documento.
 - **`ideas.md` §1**: dice «`spidev2.0` (Altera, modo 0, 20 MHz)». El dato
   informado agrega que es un bloque dedicado al ADC, de 16 bits, y que una
   placa va a 128 kHz.

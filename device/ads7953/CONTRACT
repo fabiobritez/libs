@@ -1,0 +1,3 @@
+# Levels of the device contract (test/contract.c) this library implements.
+# No register layer: the chip has no registers that can be read.
+bus spi

@@ -289,6 +289,7 @@ check_contract() {
 	'') die "$ct_l/CONTRACT: missing the 'bus' line" ;;
 	pmbus) ct_defs="$ct_defs -DCONTRACT_BUS=i2c -DCONTRACT_PMBUS -DCONTRACT_I2C_FIELDS" ;;
 	i2c) ct_defs="$ct_defs -DCONTRACT_BUS=i2c -DCONTRACT_I2C_FIELDS" ;;
+	spi) ct_defs="$ct_defs -DCONTRACT_BUS=spi -DCONTRACT_SPI" ;;
 	*) ct_defs="$ct_defs -DCONTRACT_BUS=$ct_bus" ;;
 	esac
 	case "$ct_bus $ct_levels " in
