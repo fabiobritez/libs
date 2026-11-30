@@ -31,6 +31,47 @@ resultados.
    pidió la prueba, que decide qué se publica.
 7. Todo lo que se copia a la placa va a `/tmp`, nunca a la SD.
 
+## Qué se prueba y en qué placa
+
+Las librerías no saben nada de las placas: qué chip hay en cada una, en qué
+bus y dirección, y cómo está configurado, lo sabe el firmware. Las guías de
+este repositorio traen como valores por defecto los de una placa de
+referencia, que puede no ser la que está en el banco. Por eso, **antes de
+probar una librería de dispositivo, quien corre las pruebas busca en el
+código del firmware** (y en sus headers de hardware):
+
+1. Qué placas de las disponibles en el laboratorio tienen ese chip.
+2. En qué bus y dirección está en cada una (o en qué nodo `spidev`), y si
+   hay que seleccionarlo antes con algún pin.
+3. Cómo lo configura y lo usa el firmware en esa placa: qué canales o líneas
+   usa, cuáles son entradas y cuáles salidas, qué rango, qué referencia, qué
+   valores escribe.
+
+Con eso se eligen la placa y las opciones del programa (`-b`, `-a`, el nodo),
+y se decide qué pasos corresponden:
+
+- **Solo se prueba lo que esa placa usa.** No hace falta ejercitar todo el
+  chip. Una función que el firmware no usa en ninguna placa disponible queda
+  sin probar, y se anota así en el informe.
+- **Si la configuración de un chip en una placa no se puede determinar desde
+  el firmware, no se corre en esa placa ningún paso que escriba.** Se corren
+  los de solo lectura y se informa qué faltó saber. Configurar a ciegas un
+  pin como salida, o cambiar un rango, puede dañar el chip o lo que tenga
+  conectado.
+- Lo que cada guía marca como "no se sabe" o "depende de la placa" es
+  justamente lo que hay que buscar en el firmware antes de seguir.
+
+Qué buscar para cada chip:
+
+| Chip | Qué averiguar en el firmware antes de probar |
+|---|---|
+| LTC2975, LTC2972 | Bus y dirección de cada uno; cuántos canales usa cada placa |
+| MAX31730 | Bus y dirección; cuáles de los tres canales remotos tienen diodo conectado |
+| TPS6287 | Si la placa lo tiene; bus y direcciones; tensión nominal de cada uno |
+
+En el informe va lo que se encontró (placa, bus, dirección, configuración),
+sin copiar código del firmware.
+
 ## Procedimiento
 
 1. Actualizar el clon: `git pull`. Anotar el commit: `git log -1 --format=%h`.
@@ -70,6 +111,7 @@ Un archivo de texto por tanda de pruebas, guardado fuera del repositorio o en
 PRUEBA: <pieza, por ejemplo device/ltc297x>
 FECHA: <AAAA-MM-DD>
 PLACA: <modelo de placa, sin número de serie>
+CHIP EN ESTA PLACA: <bus y dirección o nodo; cómo lo usa el firmware; lo que no se pudo determinar>
 COMMIT: <contenido de prebuilt/armv7/VERSION>
 FIRMWARE: <detenido | corriendo>
 BINARIOS: <dinámicos | estáticos>

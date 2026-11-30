@@ -6,6 +6,7 @@ Linux 4.1: transportes (`i2c`, `pmbus`, `spi`, `mmio`) y un driver por chip.
 - [`ideas.md`](ideas.md): especificación y decisiones.
 - [`docs/DESIGN.md`](docs/DESIGN.md): estructura del repositorio y build.
 - [`PENDIENTES.md`](PENDIENTES.md): estado y próximo paso.
+- [`DUDAS.md`](DUDAS.md): lo que está sin responder, y quién lo puede responder.
 - [`docs/PRUEBA_EN_PLACA.md`](docs/PRUEBA_EN_PLACA.md): cómo correr las pruebas en la EVB.
 - [`docs/LAB.md`](docs/LAB.md): reglas para quien corre las pruebas en el laboratorio, y formato del informe.
 
