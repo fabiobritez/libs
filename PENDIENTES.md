@@ -82,6 +82,14 @@ La guía completa, con el orden y los comandos, está en
 
 ## Preguntas abiertas
 
+- **Ejemplo**: los nombres de red de `examples/reference/board.c` son
+  marcadores; hay que reemplazarlos con los del esquemático. No se sabe si
+  las redes de núcleo que supervisa el LTC2975 son las mismas que alimentan
+  los TPS6287: si lo son, el modo `configure` del ejemplo las toca desde los
+  dos chips.
+- **TPS6287**: `i2c_check` hace una lectura suelta en `0x45`, que es una
+  dirección posible del chip; si hubiera uno ahí podría borrarle el estado.
+
 - **LTC2975**: las preguntas sobre la configuración del firmware y las
   discrepancias con `ideas.md` están en la sección 10 de
   [`device/ltc297x/REGISTROS.md`](device/ltc297x/REGISTROS.md). Hay que

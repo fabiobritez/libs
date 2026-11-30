@@ -13,14 +13,8 @@
 #include "i2c.h"
 #include "tps6287.h"
 
+#include "board.h"
 #include "vcore.h"
-
-/* ideas.md section 6: VDDC of DSP0, DSP1 and DSP2, 0.55 V each. */
-const struct vc_rail vc_rails[VC_RAILS] = {
-	{ "VDDC_DSP0", 0x44, 0.55f },
-	{ "VDDC_DSP1", 0x47, 0.55f },
-	{ "VDDC_DSP2", 0x46, 0.55f },
-};
 
 int vcore_init(struct i2c *bus, struct tps6287 regs[VC_RAILS])
 {

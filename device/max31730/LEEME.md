@@ -607,6 +607,6 @@ docker/run.sh ./build.sh x86_64 device/max31730    # pruebas de PC y contrato
 docker/run.sh ./build.sh armv7 device/max31730     # .a y programa de placa
 ```
 
-El fragmento del ejemplo (`examples/reference/thermal.h` y `thermal.c`) se
-integra al `build.sh` del ejemplo aparte; compila y linkea con
-`libmax31730.a libi2c.a -lpthread`.
+El uso en una aplicación está en `examples/reference/thermal.c`; qué sensor
+hay y qué mide cada canal, en `examples/reference/board.c`. Se compila con
+`docker/run.sh examples/reference/build.sh <target>`.

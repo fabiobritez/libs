@@ -2,7 +2,7 @@
  * Reference board description. Read it next to the schematic.
  *
  * The values reproduce the current firmware configuration as it is
- * (ideas.md section 6). Several of them are outside what the LTC2975
+ * (ideas.md section 6). Several of the LTC2975 ones are outside what its
  * datasheet specifies: device/ltc297x/REGISTROS.md, sections 8 and 10,
  * lists each case and the open question. They are kept as they are until
  * the board owner answers.
@@ -77,4 +77,27 @@ const struct pm_common pm_common = {
 	 */
 	3.1f,	/* vin_on_v */
 	2.9f,	/* vin_off_v */
+};
+
+/*
+ * Channel to measuring point. The names are placeholders: replace them,
+ * and check that every remote channel has a diode, with the schematic. A
+ * remote channel without a diode reports a diode fault all the time.
+ */
+const struct th_point th_points[TH_POINTS] = {
+	{ "MAX31730_DIE", 0 },
+	{ "REMOTE_1", 1 },
+	{ "REMOTE_2", 2 },
+	{ "REMOTE_3", 3 },
+};
+
+/*
+ * ideas.md section 6: VDDC of DSP0, DSP1 and DSP2, 0.55 V each. Which
+ * address is which DSP comes from there too; the net names are
+ * placeholders: check both with the schematic.
+ */
+const struct vc_rail vc_rails[VC_RAILS] = {
+	{ "VDDC_DSP0", 0x44, 0.55f },
+	{ "VDDC_DSP1", 0x47, 0.55f },
+	{ "VDDC_DSP2", 0x46, 0.55f },
 };

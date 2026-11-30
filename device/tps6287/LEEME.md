@@ -95,8 +95,10 @@ if (!r)
 	r = tps6287_get_vout(&dev, &v);     /* la tensión pedida, no una medición */
 ```
 
-El uso completo, con las tres direcciones de la placa de referencia, está en
-[`examples/reference/vcore.c`](../../examples/reference/vcore.c).
+El uso completo está en
+[`examples/reference/vcore.c`](../../examples/reference/vcore.c); las tres
+direcciones y la tensión nominal de cada regulador de la placa de
+referencia, en [`examples/reference/board.c`](../../examples/reference/board.c).
 
 ## 3. Capa de registros
 

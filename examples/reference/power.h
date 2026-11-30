@@ -1,10 +1,10 @@
+/* Reference board power: the LTC2975 part of the example application. */
 #ifndef REFERENCE_POWER_H
 #define REFERENCE_POWER_H
 
-#include "board.h"
+#include "ltc297x.h"
 
-struct i2c;
-struct ltc297x;
+#include "board.h"
 
 /* Identifies the three LTC2975 of pm_chips. Only reads. */
 int power_init(struct i2c *bus, struct ltc297x chips[PM_CHIPS]);

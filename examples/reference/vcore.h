@@ -1,26 +1,15 @@
 /*
- * Reference board: the core supply regulators of the three DSPs.
- *
- * Three TPS6287B30LA0 on /dev/i2c-1, one per DSP core rail. Which address
- * is which DSP, and the nominal of each rail, come from ideas.md section 6:
- * check them with the schematic.
+ * Reference board core supplies: the TPS6287 part of the example
+ * application.
  */
 #ifndef REFERENCE_VCORE_H
 #define REFERENCE_VCORE_H
 
 #include "tps6287.h"
 
-#define VC_RAILS 3
+#include "board.h"
 
-struct vc_rail {
-	const char *net;
-	unsigned addr;		/* 7-bit I2C address of its TPS6287 */
-	float nominal_v;
-};
-
-extern const struct vc_rail vc_rails[VC_RAILS];
-
-/* Identifies the regulator of every rail. Only reads. */
+/* Identifies the regulator of every rail of vc_rails. Only reads. */
 int vcore_init(struct i2c *bus, struct tps6287 regs[VC_RAILS]);
 
 /*
