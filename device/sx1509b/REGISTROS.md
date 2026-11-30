@@ -213,9 +213,12 @@ decisión es correcta aunque el datasheet no lo diga (I2).
 
 ### Pares A/B (registros de 16 bits)
 
-Cada función por línea tiene **dos registros de 8 bits**: el del banco B en
-la dirección par y el del banco A en la impar (`0x00` B, `0x01` A, …, `0x10`
-`RegDataB`, `0x11` `RegDataA`; tabla 10, p26). El datasheet los llama
+Cada función por línea tiene **dos registros de 8 bits**: el del banco B y,
+en la dirección siguiente, el del banco A (`0x00` B, `0x01` A, …, `0x10`
+`RegDataB`, `0x11` `RegDataA`; tabla 10, p26). Casi siempre el B queda en
+una dirección par, pero no en todos: `RegDebounceEnableB`/`A` están en
+`0x23`/`0x24` y `RegHighInputB`/`A` en `0x69`/`0x6A`. Lo que vale siempre es
+A = B + 1. El datasheet los llama
 «8-bits registers» (p13) y no define ningún valor de 16 bits.
 
 - Una lectura de 2 bytes desde la dirección par (con autoincremento) da
@@ -1097,8 +1100,8 @@ Razones:
 | `LIVE` | `RegDataB`/`A`, `RegInterruptSourceB`/`A`, `RegEventStatusB`/`A`, `RegKeyData1`/`2` |
 | `READ_EFFECT` | `RegDataB`/`A` (aunque el efecto depende de `RegMisc` b0: el flag es fijo y va siempre) y `RegKeyData2`. **No** `RegKeyData1`: leerlo no cambia el estado del chip (p30). Leer `RegKeyData2` sin haber leído antes `RegKeyData1` pierde la columna: eso va en el comentario, no en un flag |
 | `CLEARS` | `RegInterruptSourceB`/`A`, `RegEventStatusB`/`A` (escribir 1 borra), `RegSense…` (borra eventos), `RegReset`. Un `update_reg` sobre `RegInterruptSource` o `RegEventStatus` reescribe los unos leídos y **borra todo lo pendiente**, no solo lo de la máscara |
-| `EFFECT` | Todo lo que tiene `PIN`, `PIN*`, `NINT`, `OSC`, `OSCIO`, `PROTO` o `RESET` en la sección 3, y `RegHighInput` (cambia la tolerancia de la entrada). No: `RegInputDisable`, `RegDebounce…` (solo `IN`) — o sí, si se prefiere conservador |
-| `DANGER` | `RegDir`, `RegData`, `RegPolarity`, `RegOpenDrain`, `RegPullUp`, `RegPullDown`, `RegLevelShifter1`/`2`, `RegClock`, `RegMisc`, `RegLEDDriverEnable`, `RegKeyConfig2`, `RegReset`, y `RegTest1`/`2` («not to be written», p27: los reservados del fabricante llevan `DANGER` por definición del contrato) |
+| `EFFECT` | Todo lo que tiene `PIN`, `PIN*`, `NINT`, `OSC`, `OSCIO`, `PROTO` o `RESET` en la sección 3, `RegHighInput` (cambia la tolerancia de la entrada) y `RegKeyConfig1` (con el motor de teclado encendido cambia el tiempo con que se manejan las filas). No: `RegInputDisable`, `RegDebounce…` (solo `IN`) |
+| `DANGER` | `RegReset`, y `RegTest1`/`2` («not to be written», p27: los reservados del fabricante llevan `DANGER` por definición del contrato). Los registros que mueven un pin (`RegDir`, `RegData`, pulls, polaridad, drenador abierto, traductor de nivel, reloj, LED, teclado) llevan `EFFECT` y no `DANGER`, igual que la tensión de salida en las otras librerías: escribirlos es el uso normal del chip (decisión del proyecto) |
 | `SEND`, `BLOCK`, `FMT_L11`, `FMT_L16`, `PAGE_ALL` | No (no es PMBus) |
 | `FMT_SCALED`, `SIGNED`, `CONTEXT` | No (sin `values`). Si alguna vez hiciera falta convertir tiempos de LED, dependen de `ClkX` (`RegMisc`) y, `TRise`/`TFall`, de `RegIOn` y `RegOff`: serían `CONTEXT` con tres registros |
 | `NVM`, `NVM_WRITE`, `SLOW` | No: nada no volátil, nada que deje el chip ocupado |
