@@ -4,6 +4,61 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.2.0] - sin publicar
+
+La librería pasa a ser de un AD5593R en una dirección (`0x10` o `0x11`), con
+las funciones del chip según el datasheet, sin nada de una placa.
+
+### Agregado
+
+- `ad5593r_get_function` y `ad5593r_set_function`, con las constantes
+  `AD5593R_FUNC_*`: pull-down, ADC, DAC, DAC con lectura por ADC, entrada
+  digital, salida push-pull, drenador abierto, tres estados, y las dos
+  salidas con lectura del nivel (salida y entrada a la vez, p23).
+  `get_function` da `AD5593R_FUNC_OTHER` cuando los bits del pin no son
+  ninguna de ellas. `set_function` lee los siete registros de función,
+  escribe primero los de la función nueva (entrada antes que salida, ADC
+  antes que DAC, `GPIO_CONFIG` antes que `GPIO_OPENDRAIN_CONFIG`) y después
+  borra el bit del pin en los demás.
+- `ad5593r_read_temperature`: el sensor, con las fórmulas de p19 según el
+  rango del ADC, leído en la misma toma del bus. Deja `ADC_SEQ` con `TEMP`.
+- `ad5593r_read_lines` (puntero `0x60`, el LSB) y `ad5593r_set_lines`
+  (`GPIO_OUTPUT` entero, sin leer antes; mayor que `0xFF` da `-ERANGE`).
+- Pruebas de PC: la temperatura contra las dos fórmulas de p19, los
+  registros de cada función y su orden de escritura, los 128 patrones de
+  bits, lo que escribe `set_function` (función pura de `src/private.h`,
+  con vectores), medio paso exacto fuera de cada extremo del DAC, y los
+  argumentos de las funciones nuevas.
+- `ad5593r_check`: `get_function` de los ocho pines en el nivel de solo
+  lectura; nivel `-l`, el nivel de los pines de entrada digital (solo
+  lectura); `-i` convierte también la temperatura.
+
+### Cambiado
+
+- `SW_RESET` lleva `CLEARS` (como `REG_RESET` de `sx1509b`).
+- `ad5593r_check -i`: la relectura del DAC 0 se hace antes de restaurar
+  `ADC_SEQ`, con la secuencia que deja la librería, y es una medición
+  (`SUMMARY dac_readback_in_sequence`), no un control.
+- `ad5593r_check -o`: al restaurar, toca solo los DAC que el paso escribió.
+
+- `ad5593r_check`: `-a` es opcional, `10` por defecto; las entradas y
+  salidas analógicas que prueba salen de `get_function`; `SUMMARY channels`
+  pasa a `SUMMARY functions`, con el nombre de la función de cada pin.
+- Documentación (`LEEME.md`, `REGISTROS.md`, header y programa de placa):
+  hablan de un chip. Que varios AD5593R pueden compartir un bus cambiando
+  `A0` queda en un párrafo; la selección es de la aplicación. Se sacaron de
+  `REGISTROS.md` las preguntas y mediciones que eran de una placa (P1, P2,
+  P5, P7, P11, M6); se agregaron D24, D25, P12 y M12.
+- La guía de prueba en la placa es genérica: quien la corre averigua en el
+  firmware el bus, la dirección y la configuración de cada pin, y prueba solo
+  lo que la placa usa.
+
+### Sin probar
+
+- Nada de esta versión corrió todavía contra el chip.
+- `set_function` y `set_lines` no tienen prueba en la placa: el programa de
+  placa no cambia la función de ningún pin ni el valor de ninguna salida.
+
 ## [0.1.0] - sin publicar
 
 ### Agregado

@@ -12,10 +12,8 @@ configuración se escriben con un puntero y se leen con **otro**. Leer el ADC
 arranca una conversión. La sección 2 explica el protocolo, y la sección 9
 discute qué entra en el contrato de dispositivos y qué no.
 
-En la placa de referencia hay tres AD5593R en la misma dirección, separados por
-el pin `A0`, que maneja la FPGA (`ideas.md` §5). Configurar mal un pin pone a
-manejar una línea que quizás no debería manejarse: la sección 7 junta todo lo
-que tiene efecto eléctrico.
+Configurar mal un pin pone a manejar una línea que quizás no debería
+manejarse: la sección 7 junta todo lo que tiene efecto eléctrico.
 
 ## Fuentes y convenciones
 
@@ -74,23 +72,17 @@ Input. Sets the LSB of the 7-bit slave address» (p8, tabla 7).
   on one bus» (p20). Cuánto tiempo antes del START tiene que estar estable `A0`:
   **no especificado** (la tabla 3 de tiempos, p6, no lo incluye). Qué pasa si
   `A0` cambia en medio de una transacción: no especificado.
-- **Placa de referencia** (`ideas.md` §5): tres AD5593R «en `0x10`, separados
-  por un pin `A0` que maneja la FPGA». *Deducción*: con un solo bit de
-  dirección, en cada momento cada chip está en `0x10` o en `0x11`. Si el chip
-  elegido queda en `0x10`, los otros dos quedan **juntos en `0x11`** (o al
-  revés). Dos chips en la misma dirección contestan a la vez: una escritura
-  llega a los dos y una lectura devuelve el AND cableado de los dos. Ver P1 y
-  la sección 7.5: hay una dirección del bus que **no se debe tocar**, y cuál
-  es depende de cómo maneje la FPGA los tres `A0`.
-- `0x10` y `0x11` no chocan con ningún otro chip de la tabla de `ideas.md` §6.
-  En qué bus están los AD5593R: no figura en `ideas.md` (P2).
+- *Deducción*: con un solo bit de dirección, dos AD5593R con el mismo nivel
+  de `A0` quedan en la misma dirección y contestan a la vez: una escritura
+  llega a los dos y una lectura devuelve el AND cableado de los dos. Elegir
+  uno con `A0` es de la aplicación, no de la librería.
 
 ### Identificador
 
 **El chip no tiene ningún registro de identidad, de fabricante ni de
 revisión** (tabla 10, p28–p29). Tampoco tiene un valor fijo en algún registro
-legible: todos los registros de configuración son R/W y valen lo que haya
-escrito el firmware.
+legible: todos los registros de configuración son R/W y valen lo que se haya
+escrito.
 
 Lo que sí da una identificación razonable, de más fuerte a más débil:
 
@@ -101,13 +93,10 @@ Lo que sí da una identificación razonable, de más fuerte a más débil:
 | Respuesta en `0x10`/`0x11` | Solo que hay algo que da ACK | Nula | — |
 
 **Ninguna de estas lecturas detecta dos AD5593R en la misma dirección**
-(*deducción*). En la dirección donde quedan juntos los dos chips no elegidos
-(sección 1), los dos contestan la relectura de DAC con la misma marca (b15 = 1,
-b[14:12] = n) y solo difieren en los 12 bits de dato; el AND cableado conserva
-la marca, y los bits reservados de los registros siguen en 0. `init` aceptaría
-esa dirección como un chip válido, y las escrituras siguientes configurarían
-dos chips a la vez. Que la dirección tenga un solo chip depende enteramente de
-que la aplicación seleccione bien con `A0`.
+(*deducción*): los dos contestan la relectura de DAC con la misma marca
+(b15 = 1, b[14:12] = n) y solo difieren en los 12 bits de dato; el AND
+cableado conserva la marca, y los bits reservados de los registros siguen en
+0.
 
 Restricción de la primera: «Data can be read back from a DAC only when no ADC
 conversion sequence is taking place» (p24). Qué devuelve si se lee durante una
@@ -116,24 +105,23 @@ pin que no está configurado como DAC (*deducción*: los ocho registros de
 entrada existen siempre, porque el puntero acepta los ocho canales, tabla 14).
 Hay que medirlo (M3).
 
-*Propuesta* para `init` (solo lecturas; cada una es «escribir el puntero» +
-«leer 2 bytes», sección 2):
+Lo que hace `init` (solo lecturas; cada una es «escribir el puntero» +
+«leer 2 bytes», sección 2, bajo un solo `i2c_lock`):
 
 1. La dirección tiene que ser `0x10` o `0x11`; si no, `-ENODEV` sin tocar el
    bus.
-2. Leer la lectura de DAC de los canales 0 a 7 (punteros `0x50` a `0x57`) y
-   exigir `raw & 0xF000 == 0x8000 | n << 12`.
-3. Leer los 13 registros legibles (punteros `0x70`, `0x72`–`0x7D`, sección 4) y
-   exigir los bits reservados en 0. Es un indicio; si se exige, puede dar falso
-   negativo en una revisión futura del chip (P4).
-4. Guardar en la instancia, como dato informativo, lo que no hace falta para
-   identificar. Ninguna conversión debe usarlo después (sección 9).
+2. Lee la relectura de DAC de los canales 0 y 7 (punteros `0x50` y `0x57`,
+   dos marcas distintas) y exige `raw & 0xF000 == 0x8000 | n << 12`; si no,
+   `-ENODEV`.
+3. No lee los registros de control ni exige los bits reservados en 0 (sería
+   un indicio, con riesgo de falso negativo en una revisión futura del chip,
+   P4). No guarda en la instancia nada más que `bus`, `addr` y `magic`.
 
 Riesgo de falso positivo: bajo frente a **otro tipo** de chip; **no
-detectable** frente a dos AD5593R en la misma dirección (arriba). Riesgo de
-falso negativo: un chip con una
-secuencia de ADC en curso (paso 2), o con un comportamiento de la lectura de
-DAC distinto en pines que no son DAC.
+detectable** frente a dos AD5593R en la misma dirección. Riesgo de
+falso negativo: un chip con una secuencia de ADC en curso (paso 2; por
+ejemplo, `ADC_SEQ` como lo deja `read_adc`, D20), o con un comportamiento de
+la lectura de DAC distinto en pines que no son DAC (M3).
 
 ### Lecturas seguras para un `init` que solo lee
 
@@ -142,7 +130,7 @@ DAC distinto en pines que no son DAC.
 | Puntero `0x70`–`0x7D` (salvo `0x71`, `0x7E`, `0x7F`) + 2 bytes | **Sí** | Lee un registro de configuración (p22, p31 tabla 16). Solo deja el puntero en modo lectura de registro |
 | Puntero `0x50`–`0x57` + 2 bytes | Sí, con la condición de p24 | Lee el registro de entrada del DAC; no lo cambia |
 | Puntero `0x60` + 2 bytes | Sí | Lee el estado de los pines GPIO de entrada (p26). No cambia nada |
-| Puntero `0x40` + 2 bytes | **No** | **Arranca una conversión** y avanza la secuencia (p22 figura 39, p25). Cambia el estado del ADC que el firmware dejó |
+| Puntero `0x40` + 2 bytes | **No** | **Arranca una conversión** y avanza la secuencia (p22 figura 39, p25). Cambia el estado del ADC que dejó otro programa |
 | Puntero `0x71`, `0x7E`, `0x7F` | **No** | No están en la tabla 16 (p31): qué hacen, no especificado |
 | Puntero de configuración (`0x0X`) o de DAC (`0x1X`) **solo**, sin los dos bytes de dato | **No** | Es el comienzo de una escritura (p20). Qué hace el chip con una escritura cortada después del puntero: no especificado |
 | Puntero con nibble alto `0x2`, `0x3`, `0x8`–`0xF` | **No** | No son modos (tabla 8, p28) |
@@ -545,7 +533,7 @@ Efectos (al **escribir**), abreviaturas:
 | `0x0B` | `0x7B` | `PD_REF_CTRL` | R/W | 2 | `0x0000` | `PD` (b7:0 apaga DAC, que quedan en alta impedancia; b10 apaga todo), `SAL` (un DAC que sale del apagado vuelve a manejar su pin, sección 7.1), `REF` (b9: **la referencia interna maneja el pin `V_REF`**) | p26, p28, p40–p41 |
 | `0x0C` | `0x7C` | `GPIO_OPENDRAIN_CONFIG` | R/W | 2 | `0x0000` | `SAL` (push-pull ↔ drenador abierto: cambia si el nivel alto se maneja o no) | p26, p28, p41–p42 |
 | `0x0D` | `0x7D` | `IO_TS_CONFIG` | R/W | 2 | `0x0000` | `FUN` (pin en tres estados: deja de manejar) | p26, p28, p42–p43 |
-| `0x0F` | — | `SW_RESET` | W | 2 | `0x0000` | `RST` con `0x0DAC`: **todos los pines vuelven a pull-down**, se apagan DAC y GPIO de salida | p19, p26, p29, p43–p44 |
+| `0x0F` | — | `SW_RESET` | W | 2 | `0x0000` | `RST` con `0x0DAC`: **todos los registros a su valor de reset y todos los pines a pull-down**, se apagan DAC y GPIO de salida | p19, p26, p29, p43–p44 |
 | `0x10`–`0x17` | `0x50`–`0x57` (formato `DAC_DATA_RD`) | `DAC_WR` | W (lectura por otro modo) | 2 | `0x0000` | `SAL` (con `LDAC_MODE` = `00`, la salida del DAC cambia ya) | p24, p29, p44 |
 
 Notas:
@@ -956,27 +944,22 @@ funcionado; ese `errno` no distingue «no hay chip» de «el reset se hizo»
 | Puntero `0x7r` + 2 bytes | Ninguno sobre el chip salvo dejar el puntero en `0x7r` (*deducción*). **Inocua** |
 | Puntero `0x5n` + 2 bytes | Ídem. Inocua (con la condición de p24) |
 | Puntero `0x60` + 2 bytes | Ídem. Inocua |
-| Puntero `0x40` + 2 bytes | **Arranca una conversión** (o tantas como palabras se lean), **avanza la secuencia** y deja el puntero en modo ADC. No mueve ningún pin, pero cambia el estado que el firmware dejó |
-| Funcional «leer un canal» | **Escribe `ADC_SEQ`**: reemplaza la secuencia del firmware (y su `REP`/`TEMP`) |
+| Puntero `0x40` + 2 bytes | **Arranca una conversión** (o tantas como palabras se lean), **avanza la secuencia** y deja el puntero en modo ADC. No mueve ningún pin, pero cambia el estado que dejó otro programa |
+| Funcional «leer un canal» o la temperatura | **Escribe `ADC_SEQ`**: reemplaza la secuencia que hubiera (y su `REP`/`TEMP`) |
 | Lectura suelta (sin puntero) | Depende del último puntero de cualquiera: si quedó en `0x40` con secuencia, convierte; si quedó en un modo de escritura, no especificado |
 | Lectura de 1 byte (como `i2cdetect -r`) | Además, deja una palabra leída a medias: no especificado (sección 2) |
 
 Toda lectura con puntero **cambia el puntero**. Un programa que dependa de
 lecturas sueltas encadenadas (como el paso 4 de la figura 42, repetido en
-varias transacciones) se rompe si otro programa lee en el medio. El firmware y
-`board_debug` nunca corren a la vez (`ideas.md` §1), pero una herramienta que
-lee después del firmware cambia lo que el firmware encuentra al volver.
+varias transacciones) se rompe si otro programa lee en el medio, y una
+herramienta que lee el chip cambia lo que encuentra el programa que lo usaba
+al volver.
 
 ### 7.5 Lo que una herramienta de depuración no debería hacer sin saberlo
 
-- **Tocar la dirección donde quedan juntos los chips no elegidos** (`0x11` o
-  `0x10`, según cómo maneje la FPGA los `A0`, sección 1): una escritura
-  configura dos chips a la vez, y una lectura devuelve el AND de dos. Eso
-  incluye el escaneo de `i2c_check`, que hoy hace una lectura suelta de 1 byte
-  en `0x10` y `0x11` (no están en su tabla, `bus/i2c/LEEME.md`).
-- Hablar con un AD5593R sin haber fijado `A0` en la misma toma del bus
-  (`i2c_lock`): la transacción puede ir a otro de los tres chips.
-- Hacer lecturas sueltas o de 1 byte.
+- Hacer lecturas sueltas o de 1 byte. Eso incluye el escaneo de
+  `i2c_check`, que hace una lectura suelta de 1 byte en `0x10` y `0x11` (no
+  están en su tabla, `bus/i2c/LEEME.md`).
 - Leer el ADC (`0x40`) en un volcado general: no es una lectura de registro.
 - Mandar un puntero de modo escritura (`0x0X`, `0x1X`) sin los dos bytes de
   dato, o un puntero con nibble alto no listado.
@@ -996,62 +979,103 @@ lee después del firmware cambia lo que el firmware encuentra al volver.
 
 ---
 
-## 8. Lo que la librería va a necesitar
+## 8. La capa funcional
 
-Capa funcional mínima, para discutir. Todas con el bus tomado durante toda la
-secuencia (`ideas.md` §3). Como en la placa hay tres chips en la misma
-dirección, **la toma del bus la abre la aplicación** (`i2c_lock`, fijar `A0`,
-llamar a la función, `i2c_unlock`); la librería, con su mutex recursivo, toma
-el bus otra vez por dentro y no sabe nada de la selección. «Transacción» = un
-`i2c_xfer`. `W(p, v)` = escritura de 3 bytes; `R(p)` = puntero + 2 bytes.
+Una función por cosa que hace el chip según el datasheet, cada una simple.
+Todas con el bus tomado durante toda la secuencia (`i2c_lock`). «Transacción» =
+un `i2c_xfer`. `W(p, v)` = escritura de 3 bytes; `R(p)` = puntero + 2 bytes.
 
-| Función propuesta | Qué hace | Transacciones (bajo un solo `i2c_lock`) |
+| Función | Qué hace | Transacciones (bajo un solo `i2c_lock`) |
 |---|---|---|
-| `ad5593r_read_adc(dev, ch, vref, &volts)` | Convierte un canal y da voltios | `R(0x73)` (`ADC_RANGE`), `W(0x02, 1<<ch)`, `R(0x40)`: 3 (4 si la lectura va con STOP) |
-| `ad5593r_read_adc_raw(dev, ch, &code)` | Ídem sin convertir | `W(0x02, 1<<ch)`, `R(0x40)` |
-| `ad5593r_read_temperature(dev, vref, &celsius)` | Sensor | `R(0x73)`, `W(0x02, 0x0100)`, `R(0x40)` |
-| `ad5593r_set_dac(dev, ch, vref, volts)` | Escribe un DAC | `R(0x73)` (`DAC_RANGE`, que hace falta para convertir), `W(0x1ch, code)`. No comprueba la configuración del pin ni `ALL_DAC`; el header dice en una o dos frases que con `ALL_DAC` = 1 la escritura va a todos los DAC |
+| `ad5593r_get_function(dev, ch, &f)` | La función del pin según los siete registros de función | `R(0x7A)`, `R(0x74)`, `R(0x75)`, `R(0x78)`, `R(0x7C)`, `R(0x76)`, `R(0x7D)` |
+| `ad5593r_set_function(dev, ch, f)` | Pone el bit del pin en los registros de la función y lo borra en los demás | Las siete lecturas; `W` de cada registro de la función nueva; `W` de cada registro viejo que tenía el bit |
+| `ad5593r_read_adc_code(dev, ch, &code)` | Convierte un canal | `W(0x02, 1<<ch)`, `R(0x40)` |
+| `ad5593r_read_adc(dev, ch, vref, &volts)` | Ídem, en voltios | `R(0x73)` (`ADC_RANGE`), `W(0x02, 1<<ch)`, `R(0x40)` |
+| `ad5593r_read_temperature(dev, vref, &celsius)` | El sensor, en °C | `R(0x73)`, `W(0x02, 0x0100)`, `R(0x40)` |
+| `ad5593r_set_dac(dev, ch, vref, volts)` | Escribe un DAC | `R(0x73)` (`DAC_RANGE`), `W(0x1ch, código)` |
 | `ad5593r_get_dac(dev, ch, vref, &volts)` | Lee el registro de entrada | `R(0x73)`, `R(0x5ch)` |
-| `ad5593r_read_gpio(dev, &bits)` | Nivel de los pines de entrada | `R(0x60)` |
-| `ad5593r_set_gpio(dev, ch, level)` | Cambia una salida | `R(0x79)`, `W(0x09, nuevo)`. Read-modify-write: **tiene que ser atómico** |
+| `ad5593r_read_lines(dev, &levels)` | Nivel de los pines de entrada digital | `R(0x60)` |
+| `ad5593r_set_lines(dev, levels)` | Escribe las salidas digitales | `W(0x09, levels)`, sin leer antes |
+
+Las funciones de un pin son las combinaciones de registros que el datasheet
+define (sección 6, p22–p23, p26):
+
+| Constante | Registros con el bit del pin |
+|---|---|
+| `AD5593R_FUNC_PULLDOWN` | `PULLDWN_CONFIG` (el estado de arranque) |
+| `AD5593R_FUNC_ADC` | `ADC_CONFIG` |
+| `AD5593R_FUNC_DAC` | `DAC_CONFIG` |
+| `AD5593R_FUNC_DAC_ADC` | `ADC_CONFIG` y `DAC_CONFIG` (excepción de p23) |
+| `AD5593R_FUNC_INPUT` | `GPIO_INPUT` |
+| `AD5593R_FUNC_OUTPUT` | `GPIO_CONFIG` (push-pull) |
+| `AD5593R_FUNC_OPEN_DRAIN` | `GPIO_CONFIG` y `GPIO_OPENDRAIN_CONFIG` |
+| `AD5593R_FUNC_TRISTATE` | `IO_TS_CONFIG` |
+| `AD5593R_FUNC_OUTPUT_INPUT` | `GPIO_CONFIG` y `GPIO_INPUT` (excepción de p23: salida que se lee con `0x60`) |
+| `AD5593R_FUNC_OPEN_DRAIN_INPUT` | `GPIO_CONFIG`, `GPIO_OPENDRAIN_CONFIG` y `GPIO_INPUT` |
+| `AD5593R_FUNC_OTHER` | Solo de `get_function`: ninguna de las anteriores |
 
 Notas:
 
-- **Atómico con el bus tomado**: toda la secuencia de cada fila. Y además,
-  desde afuera, la selección de `A0` (`ideas.md` §3 y §5). Si `board_debug` es
-  Go, la selección y la llamada van en una sola función C.
-- Puntero y lectura en la misma toma: si otro hilo escribe otro puntero en el
-  medio, la lectura devuelve otra cosa. Con la forma de la figura 37 (STOP en
-  el medio) son dos `i2c_xfer`, y el `i2c_lock` es lo único que los une.
 - **`V_REF` es un parámetro** (`vref`, en voltios) de toda función que
-  convierte a voltios o desde voltios (decisión del proyecto). No se guarda en
-  la instancia ni se lee del chip: sirve igual con la referencia interna (2,5 V
-  nominal, `EN_REF` = 1) que con una externa, cuyo valor el chip no informa.
-  Qué valor pasar es un dato de la placa (P3).
+  convierte a voltios, desde voltios o a grados. No se guarda en la instancia
+  ni se lee del chip: sirve igual con la referencia interna (2,5 V nominal,
+  `EN_REF` = 1) que con una externa, cuyo valor el chip no informa.
 - **Un `set_` valida sus argumentos y escribe; no consulta antes el estado del
-  chip** (decisión del proyecto, `docs/DESIGN.md`). La única lectura previa de
-  `set_dac` es el rango, que hace falta para convertir; no comprueba que el pin
-  sea DAC ni `ALL_DAC`. Los riesgos van comentados junto a la función.
-- `read_adc` **escribe** `ADC_SEQ`: es un `read_` (una medición) que necesita
-  una selección previa, como `PAGE` en PMBus. Pisa la secuencia que haya dejado
-  el firmware. *Recomendación*: que lo diga el header, y que la función no
-  restaure la secuencia anterior (restaurarla no devuelve la posición dentro de
-  la secuencia).
-- `read_adc` sobre un pin que no es ADC (o DAC + ADC): no especificado qué
-  devuelve si el pin no está en `ADC_CONFIG`. *Recomendación*: no comprobarlo
-  (un `set_`/`read_` no consulta el estado, `docs/DESIGN.md`), y validar la
-  marca de canal de la palabra.
-- La conversión puede necesitar tiempo antes de leer (D6): la librería no
-  duerme (`ideas.md` §3); si hace falta esperar, se mide primero (M5).
-- `set_dac` no configura el pin como DAC. La configuración de los pines
-  (`set_pin_function` o similar) queda fuera de la capa mínima: es la
-  operación más peligrosa del chip y la hace hoy el firmware (P5). Si se
-  agrega, se agrega con la secuencia de la sección 6 y los choques de D16
-  medidos.
-- Reset: fuera de la capa funcional; solo por `write_reg` (y el que lo use
-  espera 250 µs sin tráfico, con el bus tomado).
-- Lo que el firmware hace hoy con estos chips no está en `ideas.md` (P5):
-  según `ideas.md` §9, la capa funcional se arma con lo que pida el ejemplo.
+  chip** (`docs/DESIGN.md`). `set_dac` lee el rango porque lo necesita para
+  convertir; no comprueba que el pin sea DAC ni `ALL_DAC`. `set_lines` escribe
+  el registro entero sin leerlo. Los riesgos van comentados junto a cada
+  función, en el header.
+- **`set_function` lee los siete registros** porque cada uno tiene un bit por
+  pin, y cambiar uno sin tocar los demás pide leer, modificar y escribir. No
+  es una comprobación: no mira `IO_LOCK` (con el bloqueo puesto el chip
+  ignora las escrituras sin error), ni qué hay conectado, ni el nivel de
+  `GPIO_OUTPUT` o el código del DAC que el pin va a manejar.
+- **Orden de `set_function`**: primero los registros de la función nueva, que
+  por la regla de la última escritura (p23) ya le da su función al pin;
+  después borra el bit del pin en los registros viejos. Al revés, el pin
+  pasaría por «ningún bit», que no está especificado (D22). Dentro de la
+  función nueva, en este orden: `GPIO_INPUT`, `ADC_CONFIG`, `DAC_CONFIG`,
+  `GPIO_CONFIG`, `GPIO_OPENDRAIN_CONFIG`. Así la función principal de las dos
+  excepciones de p23 (el DAC, la salida) es la última escrita, y el drenador
+  abierto se escribe con el pin ya salida, como pide p41. Entre esas dos
+  escrituras el pin es salida push-pull: con su bit de `GPIO_OUTPUT` en 1
+  maneja un 1 (sección 6). Si `GPIO_OPENDRAIN_CONFIG` escrito antes que
+  `GPIO_CONFIG` queda guardado: no especificado.
+- `set_function` reescribe cada registro de la función nueva aunque el bit ya
+  esté: así la última escritura es la de esa función. Cada registro se
+  reescribe con los bits de los otros pines tal como se leyeron, o sea que
+  también reescribe el bit de otros pines. Un pin con dos funciones puede
+  quedar con su última escritura en el registro de la secundaria: después de
+  `set_function(0, DAC_ADC)` (`W(0x04, 0x0001)`, `W(0x05, 0x0001)`), un
+  `set_function(1, ADC)` escribe `W(0x04, 0x0003)`, y la última escritura con
+  el bit del pin 0 pasa a ser `ADC_CONFIG`; igual con `OUTPUT_INPUT` en un pin
+  y `INPUT` en otro. El datasheet no dice si eso cambia cuál función manda en
+  un pin que tiene dos (D16); sin medir (M12). Lo mismo para un pin con bits
+  de varias funciones puestos por la capa de registros.
+- **`get_function`** da `OTHER` si el patrón del pin no es ninguno de la
+  tabla: sin ningún bit (D22) o con bits de varias funciones fuera de las dos
+  excepciones, donde el pin tiene la última que se escribió y los registros
+  no dicen cuál fue. La aplicación que necesite el detalle lee los registros.
+- `read_adc`, `read_adc_code` y `read_temperature` **escriben** `ADC_SEQ`: son
+  `read_` (una medición) que necesitan una selección previa, como `PAGE` en
+  PMBus. Pisan la secuencia que hubiera; no la restauran (restaurarla no
+  devuelve la posición dentro de la secuencia). Dejan `ADC_SEQ` con ese canal
+  o con `TEMP`: qué dan después una relectura de DAC o un `init` es D20, sin
+  medir (el paso `-i` del programa de placa lo mide).
+- No comprueban que el pin sea ADC: validan la marca de canal de la palabra
+  leída (`-EBADMSG` si no es la pedida). La temperatura lleva la marca `0x8`,
+  la misma que la relectura del DAC 0; el puntero `0x40` las distingue.
+- La conversión puede necesitar tiempo antes de leer (D6, D21): la librería
+  no duerme; se mide primero (M5).
+- `read_lines` devuelve el LSB de la palabra de `0x60`: solo valen los bits de
+  los pines que son entrada (`INPUT`, `OUTPUT_INPUT`, `OPEN_DRAIN_INPUT`); el
+  resto no está especificado (D19).
+- `set_lines` escribe `GPIO_OUTPUT` entero: cada salida toma su bit, y el
+  chip ignora los bits de los pines que no son salida (p26; si los guarda, D14).
+- Reset, referencia interna, rangos, `LDAC`, `ALL_DAC`, apagado, buffer y
+  precarga del ADC, secuencias de varios canales y `REP`: fuera de la capa
+  funcional; por la capa de registros. Ninguna función de arriba los necesita
+  para funcionar (los rangos se leen, no se escriben).
 
 ---
 
@@ -1079,41 +1103,41 @@ Los 14 registros de control, uno por descriptor:
 las dos bajo un `i2c_lock`. `raw` = `MSB << 8 | LSB`; el orden del bus no
 aparece en la API.
 
-| Registro | Flags propuestos |
+| Registro | Flags (los de `src/ad5593r.c`) |
 |---|---|
 | `NOP` | `R`, `W` |
-| `ADC_SEQ` | `R`, `W`, `EFFECT` (cambia lo que convierte la próxima lectura) |
+| `ADC_SEQ` | `R`, `W`. Sin `EFFECT`: cambia lo que convierte la próxima lectura, pero no ningún pin ni salida |
 | `GEN_CTRL_REG` | `R`, `W`, `EFFECT`, `DANGER` (rango de DAC, `ALL_DAC`, `IO_LOCK`) |
 | `ADC_CONFIG`, `PULLDWN_CONFIG`, `GPIO_INPUT`, `IO_TS_CONFIG` | `R`, `W`, `EFFECT`, `DANGER` (sueltan un pin que manejaba) |
 | `DAC_CONFIG`, `GPIO_CONFIG`, `GPIO_OPENDRAIN_CONFIG` | `R`, `W`, `EFFECT`, `DANGER` (un pin empieza a manejar) |
-| `GPIO_OUTPUT` | `R`, `W`, `EFFECT` (`DANGER` a decidir: es la salida normal de uso) |
+| `GPIO_OUTPUT` | `R`, `W`, `EFFECT`. Sin `DANGER`: es la salida normal de uso |
 | `LDAC_MODE` | `R`, `W`, `EFFECT`, `LIVE` (vuelve solo de `10` a `01`) |
 | `PD_REF_CTRL` | `R`, `W`, `EFFECT`, `DANGER` (`EN_REF` contra una referencia externa, `PD_ALL`) |
 | `SW_RESET` | `W`, `EFFECT`, `DANGER`, `CLEARS`; **sin `R`** (no se lee, tabla 16). Escribirlo da el `errno` de un NACK aunque funcione (7.3) |
 
 Ninguno es `NVM`, `SLOW`, `READ_EFFECT` ni `SIGNED`. Todos `FMT_RAW`.
 
-### Lo que no entra: ADC, DAC, temperatura y GPIO por canal (decisión del proyecto)
+### Lo que no entra como registro: la capa funcional
 
-**ADC, DAC, temperatura y GPIO van solo en la capa funcional.** La capa de
-registros tiene los 14 registros de control y nada más. El archivo `CONTRACT`
-lleva `bus i2c` y `registers`, **sin `values`**: ningún descriptor tiene
-formato físico, así que `decode`, `encode`, `read_value` y `write_value` no
-existen para este chip.
+La capa de registros tiene los 14 registros de control y nada más. El archivo
+`CONTRACT` lleva `bus i2c` y `registers`, **sin `values`**: ningún descriptor
+tiene formato físico, así que `decode`, `encode`, `read_value` y
+`write_value` no existen para este chip. Lo que no es un registro de control,
+o no es un registro solo, va en la capa funcional (sección 8):
 
-Por qué no son registros del contrato:
-
-| Dato | Motivo |
-|---|---|
-| Registro de entrada del DAC | Se escribe y se lee con dos punteros distintos (`0x1n` y `0x5n`), un canal por registro, y la lectura trae una marca en b[15:12] |
-| Conversión del ADC | Leerla arranca una conversión y avanza la secuencia; para un canal dado hay que **escribir** `ADC_SEQ` antes |
-| Temperatura | Igual que el ADC, con otra secuencia (`TEMP`) |
-| Estado de los GPIO (`0x60`) | Solo lectura, sin código de registro, MSB no especificado |
+| Dato | Por qué no es un registro del contrato | Función |
+|---|---|---|
+| Función de un pin | Repartida en siete registros, un bit por pin en cada uno (sección 6) | `get_function`, `set_function` |
+| Conversión del ADC | Leerla arranca una conversión y avanza la secuencia; para un canal dado hay que **escribir** `ADC_SEQ` antes | `read_adc_code`, `read_adc` |
+| Temperatura | Igual que el ADC, con `TEMP` en la secuencia | `read_temperature` |
+| Registro de entrada del DAC | Se escribe y se lee con dos punteros distintos (`0x1n` y `0x5n`), un canal por registro, y la lectura trae una marca en b[15:12] | `set_dac`, `get_dac` |
+| Nivel de las entradas digitales (`0x60`) | Solo lectura, sin código de registro, MSB no especificado | `read_lines` |
+| Salidas digitales | Sí es un registro (`GPIO_OUTPUT`); la función es el mismo `write_reg` con el nombre de la capa funcional, al lado de `read_lines` | `set_lines` |
 
 Se descartaron poner el canal como página (registros virtuales con códigos
 `0x40`, `0x50`, `0x60`, con un `read_reg` del ADC que escribe) y una variante
 con solo el DAC como registro paginado. Una herramienta que quiera «leer el
-DAC 3» usa la capa funcional con código propio por chip (`ideas.md` §3).
+DAC 3» usa la capa funcional con código propio por chip.
 
 ### Conversiones que dependen de otro registro (y de algo que no es registro)
 
@@ -1137,9 +1161,8 @@ instancia y nada se deduce de `EN_REF`.
 | Escritura sin ACK (`SW_RESET`) | `write_reg` va a devolver el `errno` de un NACK. O se acepta y se documenta, o `write_reg` de `SW_RESET` traduce ese `errno` a 0 (sin poder distinguirlo de un chip ausente). Además pide 250 µs sin tráfico, y la librería no duerme |
 | Lectura y escritura con punteros distintos | Lo resuelve el driver por dentro; el descriptor no lo necesita |
 | `IO_LOCK` | Escrituras ignoradas sin error: un `write_reg` «exitoso» que no hizo nada |
-| Tres chips en una dirección | No afecta al contrato: cada instancia tiene `addr` = `0x10` (o `0x11`) y la aplicación selecciona. `init` se llama una vez por chip, con su selección |
-| `init` | Identificación por el patrón de la lectura de DAC (sección 1). No hay identidad fuerte, y no detecta dos AD5593R en la misma dirección: eso depende de la selección por `A0` de la aplicación |
-| Bits de un mismo pin repartidos en ocho registros | La «función de un pin» no está en ningún registro solo; es asunto de la capa funcional |
+| `init` | Identificación por el patrón de la lectura de DAC (sección 1). No hay identidad fuerte, y no detecta dos AD5593R en la misma dirección |
+| Bits de un mismo pin repartidos en siete registros | La «función de un pin» no está en ningún registro solo; es asunto de la capa funcional (`get_function`, `set_function`) |
 
 ---
 
@@ -1224,72 +1247,65 @@ instancia y nada se deduce de `EN_REF`.
 - **D23. `LDAC_MODE` de `01` a `00`**: la tabla 23 (p37) habla de las
   escrituras que vengan; no dice si el cambio copia lo pendiente en los
   registros de entrada (y mueve salidas DAC).
+- **D24. Orden del drenador abierto**: «The selected I/Ox pin must be set as
+  digital output pin in the GPIO_CONFIG register» (p41, tabla 28). No dice si
+  es un orden de escritura o solo que el bit no tiene efecto en un pin que no
+  es salida, ni si `GPIO_OPENDRAIN_CONFIG` escrito antes queda guardado.
+- **D25. Temperatura sin ningún pin ADC**: «The ADC powers up if a read of the
+  temperature indicator is initiated» (p26). Cuánto tarda en encenderse y si
+  la primera conversión es válida: no especificado.
 - La conversión a texto coincide con el PDF en las tablas y el texto; las
   figuras de tiempo (36–42) son imágenes y sus descripciones en la conversión
   son correctas salvo detalles (la conversión transcribe bien D2 y D9).
 
 ### 10.2 Diferencias con `ideas.md` y la documentación del proyecto
 
-- `ideas.md` §5 dice «tres AD5593R en `0x10`, separados por un pin `A0`». Con un
-  solo bit de dirección, los chips no elegidos están en la otra dirección
-  (`0x11` si el elegido está en `0x10`), y **están juntos** (sección 1). Eso no
-  figura en `ideas.md` y hace que haya una dirección prohibida en ese bus (P1).
 - `bus/i2c/LEEME.md` (`i2c_check`): `0x10` y `0x11` no están en la tabla de
   lecturas seguras, así que el escaneo hace ahí una lectura suelta de 1 byte.
   En un AD5593R eso lee según el último puntero (puede arrancar una conversión)
-  y deja una palabra a medias; en la dirección de los dos chips no elegidos,
-  además, contestan dos a la vez (P6).
+  y deja una palabra a medias (P6).
 - `ideas.md` §3 ubica al AD5593R en el nivel «mapa de registros» y no en
   «valores físicos». Coincide con la decisión del proyecto: `CONTRACT` sin
   `values`, y los voltios solo en la capa funcional, con `V_REF` como parámetro
   (sección 9).
-- `ideas.md` §6 no dice en qué bus están los AD5593R.
 
 ### 10.3 Preguntas para el dueño del proyecto
 
-- **P1. Selección por `A0`**: ¿qué nivel de `A0` marca al chip elegido? ¿Los
-  otros dos quedan en la otra dirección (juntos) o la FPGA los deja en otra
-  condición (por ejemplo, sin alimentación o detrás de un switch)? ¿Cuánto
-  tarda el cambio de `A0` desde que la aplicación escribe el registro de la
-  FPGA?
-- **P2. Bus**: ¿en qué adaptador están (`i2c-0` a `i2c-3`)? ¿Comparten bus con
-  otros chips (importa para los 250 µs sin SCL del reset)?
-- **P3. Referencia**: ¿se usa la interna (`EN_REF` = 1) o hay una externa en el
-  pin `V_REF`? Si es externa, ¿de cuánto? ¿Es igual en los tres chips? Es el
-  valor que la aplicación pasa como `vref` a la capa funcional (sección 8). Si
-  hay externa, `EN_REF` = 1 es peligroso (sección 7).
+P1, P2, P5, P7 y P11 se retiraron en la `0.2.0`: eran de una placa (el bus,
+la selección por `A0`, `/RESET` y las tensiones de alimentación, cómo
+configura y lee su firmware cada pin). Eso lo averigua en el firmware quien
+prueba en el laboratorio (`LEEME.md`, sección 8.2). Los demás números se
+conservan.
+
+- **P3. Referencia**: la librería recibe `vref` como parámetro y no escribe
+  `EN_REF`. Con una referencia externa en el pin `V_REF`, `EN_REF` = 1 hace
+  pelear a las dos (sección 7); queda documentado, sin defensa en la
+  librería. ¿Alcanza?
 - **P4. Identificación**: ¿se acepta la del patrón de lectura de DAC (sección
   1)? ¿`init` exige también los bits reservados en 0?
-- **P5. Configuración de cada canal en la placa**: para cada uno de los tres
-  chips y cada `I/O0`–`I/O7`: función (ADC, DAC, ADC + DAC, entrada, salida
-  push-pull o drenador abierto, tres estados, pull-down), qué red tiene
-  conectada y qué hay del otro lado. ¿Qué escribe hoy el firmware (y en qué
-  orden) y qué lee? ¿Usa `ADC_RANGE`/`DAC_RANGE` en ×2? ¿Usa `LDAC`,
-  `ALL_DAC`, `IO_LOCK`, el buffer del ADC, el sensor de temperatura?
 - **P6. `i2c_check`**: ¿se agregan `0x10` y `0x11` a la tabla de direcciones
-  con lectura segura (por ejemplo `R(0x7B)`, `PD_REF_CTRL`) o a la de
-  direcciones que no se tocan?
-- **P7. `/RESET`**: ¿está atado a `V_LOGIC` o lo maneja la FPGA? ¿`V_DD` y
-  `V_LOGIC` de cuánto son (decide si `G` = 2 con 2,5 V llega a 5 V)?
+  con lectura segura (por ejemplo `R(0x7B)`, `PD_REF_CTRL`)?
 - **P8. Reset por software en la librería**: ¿entra en la capa de registros
   (con el NACK final como resultado esperado) o se deja afuera?
 - **P9.** Resuelta: `set_dac` no comprueba `ALL_DAC` (un `set_` no consulta el
   estado); el riesgo se documenta junto a la función.
-- **P10.** Resuelta: ADC, DAC, temperatura y GPIO solo en la capa funcional;
-  `CONTRACT` sin `values` (sección 9).
-- **P11. Lecturas de ADC del firmware**: ¿el firmware deja una secuencia con
-  `REP` = 1 y lee después con lecturas sueltas? Si es así, cualquier lectura
-  de otro programa le cambia el puntero.
+- **P10.** Resuelta: ADC, DAC, temperatura, pines digitales y función de los
+  pines solo en la capa funcional; `CONTRACT` sin `values` (sección 9).
+- **P12. `set_function` y el drenador abierto**: se escribe `GPIO_CONFIG`
+  antes que `GPIO_OPENDRAIN_CONFIG`, como pide p41, y entre las dos el pin es
+  push-pull (sección 8). ¿Se acepta, o se mide primero si el orden inverso
+  funciona (D24) para evitar ese instante?
 
 ### 10.4 Qué conviene medir en la placa
 
 Todo con lecturas de registro con puntero (`R(0x7r)`, `R(0x5n)`, `R(0x60)`),
-con el firmware detenido, con el bus tomado y `A0` fijado para cada chip, salvo
-donde se dice.
+con el chip quieto (ningún otro programa usándolo), salvo donde se dice. M6
+se retiró en la `0.2.0` (era de una placa).
 
-- **M1.** Los 13 registros legibles de cada uno de los tres chips, antes y
-  después de que corra el firmware: da la configuración real de cada canal, la
-  referencia (`EN_REF`) y los rangos. Responde buena parte de P3 y P5.
+- **M1.** Los 13 registros legibles, en un chip que alguien ya configuró: da
+  la configuración real de cada pin, la referencia (`EN_REF`) y los rangos, y
+  si los registros de función tienen un solo bit por pin (lo que supone
+  `get_function`, D16).
 - **M2.** La misma lectura con START repetido (figura 38) y con STOP en el
   medio (figura 37): ¿dan lo mismo en DesignWare y en OpenCores?
 - **M3.** Lectura de DAC de los ocho canales (`0x50`–`0x57`): ¿b15 = 1 y
@@ -1300,10 +1316,8 @@ donde se dice.
   ADC, `W(0x02, 1<<n)` y varias `R(0x40)` seguidas; comparar con la tensión
   medida con un multímetro. Ver si la primera lectura después de escribir la
   secuencia es correcta (D6), si el chip estira el reloj (osciloscopio), y qué
-  pasa con `REP` = 0 en lecturas siguientes (D4). Repetir con `TEMP` (D5).
-- **M6.** Dirección de los chips no elegidos: con cada selección, ¿qué
-  direcciones dan ACK? Solo con una lectura con puntero inocuo (`R(0x7B)`),
-  nunca una escritura (P1).
+  pasa con `REP` = 0 en lecturas siguientes (D4). Repetir con `TEMP` (D5),
+  con y sin el buffer del ADC (D21), y sin ningún pin ADC (D25).
 - **M7.** Con acuerdo y en un pin sin nada conectado (o que el dueño indique):
   la regla de la última escritura (D16). Escribir `ADC_CONFIG` en un pin con
   pull-down y releer `PULLDWN_CONFIG`; reescribir `PULLDWN_CONFIG` con el mismo
@@ -1319,3 +1333,9 @@ donde se dice.
 - **M11.** Con acuerdo y escrituras, en el mismo canal DAC: con `LDAC_MODE` =
   `01`, escribir un código nuevo y después `LDAC_MODE` = `00` (no `10`): ¿la
   salida toma el código pendiente o se queda hasta la próxima escritura (D23)?
+- **M12.** Con acuerdo, en un pin sin nada conectado: `set_function` por cada
+  función de la sección 8 y `get_function` después, midiendo el pin; con
+  osciloscopio, el paso a `OPEN_DRAIN` con `GPIO_OUTPUT` en 1 (D24). Y
+  `set_lines`/`read_lines` en un pin `OUTPUT_INPUT`. Con un pin `DAC_ADC`
+  (u `OUTPUT_INPUT`), configurar otro pin como `ADC` (o `INPUT`) y ver si el
+  primero sigue manejando su salida (D16).

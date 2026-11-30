@@ -21,6 +21,7 @@
 
 #define R_ADC_SEQ 0x2u
 #define R_GEN_CTRL 0x3u
+#define R_GPIO_OUTPUT 0x9u
 
 #define ADDR_A0_LOW 0x10u
 #define ADDR_A0_HIGH 0x11u
@@ -51,7 +52,8 @@ static const struct ad5593r_reg regs[] = {
 	{ "GPIO_OPENDRAIN_CONFIG", "", 0xc, 2, 0, F_RW | F_CONFIG },
 	{ "IO_TS_CONFIG", "", 0xd, 2, 0, F_RW | F_CONFIG },
 	/* Write only; the chip does not ACK its last byte (section 2). */
-	{ "SW_RESET", "", 0xf, 2, 0, AD5593R_REG_W | F_CONFIG },
+	{ "SW_RESET", "", 0xf, 2, 0,
+	  AD5593R_REG_W | F_CONFIG | AD5593R_REG_CLEARS },
 };
 
 #define N_REGS ((int)(sizeof(regs) / sizeof(regs[0])))
@@ -295,6 +297,25 @@ int ad5593r_read_adc(struct ad5593r *dev, unsigned channel, float vref,
 	return r;
 }
 
+int ad5593r_read_temperature(struct ad5593r *dev, float vref, float *celsius)
+{
+	unsigned gen = 0, c = 0;
+	int r;
+
+	if (!ready(dev) || !celsius || !ad5593r_vref_ok(vref))
+		return -EINVAL;
+	r = i2c_lock(dev->bus);
+	if (r)
+		return r;
+	r = read_gen_ctrl(dev, &gen);
+	if (!r)
+		r = convert(dev, AD5593R_SEQ_TEMP, AD5593R_MARK_TEMP, &c);
+	r = unlock(dev->bus, r);
+	if (!r)
+		*celsius = ad5593r_code_to_celsius(c, ad5593r_adc_gain(gen), vref);
+	return r;
+}
+
 int ad5593r_set_dac(struct ad5593r *dev, unsigned channel, float vref,
 		    float volts)
 {
@@ -336,4 +357,80 @@ int ad5593r_get_dac(struct ad5593r *dev, unsigned channel, float vref,
 	if (!r)
 		*volts = ad5593r_code_to_v(c, ad5593r_dac_gain(gen), vref);
 	return r;
+}
+
+/* Bus held: the seven function registers, in the order of private.h. */
+static int read_fn_regs(const struct ad5593r *dev, unsigned val[])
+{
+	unsigned k;
+	int r = 0;
+
+	for (k = 0; !r && k < AD5593R_FN_REGS; k++)
+		r = read_word(dev->bus, dev->addr, PTR_REG_RD | ad5593r_fn_reg(k),
+			      &val[k]);
+	return r;
+}
+
+int ad5593r_get_function(struct ad5593r *dev, unsigned channel,
+			 unsigned *function)
+{
+	unsigned val[AD5593R_FN_REGS] = { 0 }, k, bits = 0;
+	int r;
+
+	if (!ready(dev) || !function || channel >= AD5593R_CHANNELS)
+		return -EINVAL;
+	r = i2c_lock(dev->bus);
+	if (r)
+		return r;
+	r = unlock(dev->bus, read_fn_regs(dev, val));
+	if (r)
+		return r;
+	for (k = 0; k < AD5593R_FN_REGS; k++)
+		bits |= (val[k] >> channel & 1u) << k;
+	*function = ad5593r_func_of(bits);
+	return 0;
+}
+
+int ad5593r_set_function(struct ad5593r *dev, unsigned channel,
+			 unsigned function)
+{
+	unsigned val[AD5593R_FN_REGS] = { 0 }, want, n = 0, k;
+	struct ad5593r_wr w[AD5593R_FN_REGS];
+	int r;
+
+	want = ad5593r_func_bits(function);
+	if (!ready(dev) || channel >= AD5593R_CHANNELS || !want)
+		return -EINVAL;
+	r = i2c_lock(dev->bus);
+	if (r)
+		return r;
+	/* Read-modify-write: the other pins keep their bits. */
+	r = read_fn_regs(dev, val);
+	if (!r)
+		n = ad5593r_fn_writes(val, channel, want, w);
+	for (k = 0; !r && k < n; k++)
+		r = write_word(dev, w[k].code, w[k].value);
+	return unlock(dev->bus, r);
+}
+
+int ad5593r_read_lines(struct ad5593r *dev, unsigned *levels)
+{
+	unsigned w = 0;
+	int r;
+
+	if (!ready(dev) || !levels)
+		return -EINVAL;
+	r = read_word(dev->bus, dev->addr, PTR_GPIO_RD, &w);
+	if (!r)
+		*levels = w & 0xffu;
+	return r;
+}
+
+int ad5593r_set_lines(struct ad5593r *dev, unsigned levels)
+{
+	if (!ready(dev))
+		return -EINVAL;
+	if (levels > 0xffu)
+		return -ERANGE;
+	return write_word(dev, R_GPIO_OUTPUT, levels);
 }

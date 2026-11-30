@@ -1,8 +1,9 @@
 /*
  * test_ad5593r - PC tests of what ad5593r does without a bus: the register
- * table, the conversions between codes and volts, the words of
- * the bus (byte order, channel mark, 12 bits), and every argument check
- * (none of those calls may reach the bus). The bus functions are tested on
+ * table, the conversions between codes and volts and to degrees, the words
+ * of the bus (byte order, channel mark, 12 bits), the registers of each
+ * pin function, and every argument check (none of those calls may reach
+ * the bus). The bus functions are tested on
  * the board (ad5593r_check), which includes this file with
  * AD5593R_PURE_ONLY defined to run the same checks there.
  *
@@ -69,6 +70,7 @@ static void t_fake_dev(struct ad5593r *d)
 #define X_EFFECT AD5593R_REG_EFFECT
 #define X_LIVE AD5593R_REG_LIVE
 #define X_DANGER AD5593R_REG_DANGER
+#define X_CLEARS AD5593R_REG_CLEARS
 
 struct row {
 	unsigned code;
@@ -95,7 +97,7 @@ static const struct row rows[] = {
 	{ 0xb, "PD_REF_CTRL", 2, X_R | X_W | X_EFFECT | X_DANGER },
 	{ 0xc, "GPIO_OPENDRAIN_CONFIG", 2, X_R | X_W | X_EFFECT | X_DANGER },
 	{ 0xd, "IO_TS_CONFIG", 2, X_R | X_W | X_EFFECT | X_DANGER },
-	{ 0xf, "SW_RESET", 2, X_W | X_EFFECT | X_DANGER },
+	{ 0xf, "SW_RESET", 2, X_W | X_EFFECT | X_DANGER | X_CLEARS },
 };
 
 static void test_table(void)
@@ -306,6 +308,11 @@ static void test_volts(void)
 	      t_code_is(0.5f * 2.5f / 4096.0f, 1, 2.5f, 0) &&
 	      t_code_is(1.5f * 2.5f / 4096.0f, 1, 2.5f, 2) &&
 	      t_code_is(2.5f * 2.5f / 4096.0f, 1, 2.5f, 2));
+	check("exactly half a step: below 0 gives 0, above 4095 -ERANGE (tie to 4096)",
+	      t_code_is(-0.5f * 2.5f / 4096.0f, 1, 2.5f, 0) &&
+	      t_refused(4095.5f * 2.5f / 4096.0f, 1, 2.5f, -ERANGE) &&
+	      t_code_is(-0.5f * 5.0f / 4096.0f, 2, 2.5f, 0) &&
+	      t_refused(4095.5f * 5.0f / 4096.0f, 2, 2.5f, -ERANGE));
 	check("only b5 (ADC) and b4 (DAC) of GEN_CTRL_REG select the range",
 	      ad5593r_adc_gain(0x0020) == 2 && ad5593r_adc_gain(0xffdf) == 1 &&
 	      ad5593r_dac_gain(0x0010) == 2 && ad5593r_dac_gain(0xffef) == 1 &&
@@ -316,6 +323,191 @@ static void test_volts(void)
 	      !ad5593r_vref_ok(5.501f) && !ad5593r_vref_ok(0.0f) &&
 	      !ad5593r_vref_ok(-2.5f) && !ad5593r_vref_ok(inf) &&
 	      !ad5593r_vref_ok(nan));
+}
+
+/* --- temperature --------------------------------------------------------- */
+
+/* The two formulas of p19, as printed: gain 1 and gain 2. */
+static double t_celsius(unsigned code, unsigned gain, double vref)
+{
+	if (gain == 1)
+		return 25.0 + ((double)code - (0.5 / vref) * 4095.0) /
+			      (2.654 * (2.5 / vref));
+	return 25.0 + ((double)code - (0.5 / (2.0 * vref)) * 4095.0) /
+		      (1.327 * (2.5 / vref));
+}
+
+/* Within 1e-6 of want, relative, or of 1 C near 0: a float rounding. */
+static int t_close(float got, double want)
+{
+	double d = (double)got - want, m = want < 0 ? -want : want;
+
+	if (d < 0)
+		d = -d;
+	return d <= 1e-6 * (m > 1.0 ? m : 1.0);
+}
+
+static void test_temperature(void)
+{
+	unsigned k, g, c;
+	int ok = 1;
+
+	printf("\nTemperature indicator (p19)\n");
+	check("2.5 V, gain 1: code 819 is 25 C, 645 is -40.56 C, 1035 is 106.39 C",
+	      ad5593r_code_to_celsius(819, 1, 2.5f) == 25.0f &&
+	      t_close(ad5593r_code_to_celsius(645, 1, 2.5f), -40.5614167) &&
+	      t_close(ad5593r_code_to_celsius(1035, 1, 2.5f), 106.3865863));
+	check("gain 2: 2.5 V, 409 is 24.6232 C and 410 25.3768 C; 1.25 V, 819 is 25 C",
+	      t_close(ad5593r_code_to_celsius(409, 2, 2.5f), 24.6232102) &&
+	      t_close(ad5593r_code_to_celsius(410, 2, 2.5f), 25.3767898) &&
+	      ad5593r_code_to_celsius(819, 2, 1.25f) == 25.0f);
+	for (k = 0; k < T_N(t_vrefs); k++)
+		for (g = 1; g <= 2; g++)
+			for (c = 0; c <= 0xfff; c++)
+				if (!t_close(ad5593r_code_to_celsius(c, g, t_vrefs[k]),
+					     t_celsius(c, g, (double)t_vrefs[k])))
+					ok = 0;
+	check("8 references, both ranges, every code: the formulas of p19", ok);
+}
+
+/* --- pin functions ------------------------------------------------------- */
+
+/* The registers of each function, typed from REGISTROS.md section 6. */
+static const struct {
+	unsigned function;
+	unsigned codes;		/* bit c: register c */
+} t_funcs[] = {
+	{ AD5593R_FUNC_PULLDOWN, 1u << 0x6 },
+	{ AD5593R_FUNC_ADC, 1u << 0x4 },
+	{ AD5593R_FUNC_DAC, 1u << 0x5 },
+	{ AD5593R_FUNC_DAC_ADC, 1u << 0x4 | 1u << 0x5 },
+	{ AD5593R_FUNC_INPUT, 1u << 0xa },
+	{ AD5593R_FUNC_OUTPUT, 1u << 0x8 },
+	{ AD5593R_FUNC_OPEN_DRAIN, 1u << 0x8 | 1u << 0xc },
+	{ AD5593R_FUNC_TRISTATE, 1u << 0xd },
+	{ AD5593R_FUNC_OUTPUT_INPUT, 1u << 0x8 | 1u << 0xa },
+	{ AD5593R_FUNC_OPEN_DRAIN_INPUT, 1u << 0x8 | 1u << 0xa | 1u << 0xc },
+};
+
+/* The registers of a pattern, as a set of codes. */
+static unsigned t_codes(unsigned bits)
+{
+	unsigned k, codes = 0;
+
+	for (k = 0; k < AD5593R_FN_REGS; k++)
+		if (bits >> k & 1u)
+			codes |= 1u << ad5593r_fn_reg(k);
+	return codes;
+}
+
+/* Index of code in the write order, or 99. */
+static unsigned t_pos(unsigned code)
+{
+	unsigned k;
+
+	for (k = 0; k < AD5593R_FN_REGS; k++)
+		if (ad5593r_fn_reg(k) == code)
+			return k;
+	return 99;
+}
+
+/*
+ * The writes of set_function: from val (GPIO_INPUT, ADC_CONFIG, DAC_CONFIG,
+ * GPIO_CONFIG, GPIO_OPENDRAIN_CONFIG, PULLDWN_CONFIG, IO_TS_CONFIG as read),
+ * channel and function, the writes want (code, value), in order.
+ */
+static int t_writes(const unsigned val[7], unsigned ch, unsigned function,
+		    const unsigned want[][2], unsigned n_want)
+{
+	struct ad5593r_wr w[AD5593R_FN_REGS];
+	unsigned k, n;
+
+	n = ad5593r_fn_writes(val, ch, ad5593r_func_bits(function), w);
+	if (n != n_want)
+		return 0;
+	for (k = 0; k < n; k++)
+		if (w[k].code != want[k][0] || w[k].value != want[k][1])
+			return 0;
+	return 1;
+}
+
+static void test_function_writes(void)
+{
+	static const unsigned reset[7] = { 0, 0, 0, 0, 0, 0xff, 0 };
+	static const unsigned dac_adc0[7] = { 0, 1, 1, 0, 0, 0xfe, 0 };
+	static const unsigned out_in2[7] = { 4, 0, 0, 4, 0, 0xfb, 0 };
+	static const unsigned odi0[7] = { 1, 0, 0, 1, 1, 0xfe, 0 };
+	static const unsigned mixed[7] = { 0, 0x01, 0, 0, 0, 0x82, 0 };
+	static const unsigned a1[3][2] = { { 0x4, 0x0001 }, { 0x5, 0x0001 },
+					   { 0x6, 0x00fe } };
+	static const unsigned a2[2][2] = { { 0x4, 0x0003 }, { 0x6, 0x00fc } };
+	static const unsigned b1[3][2] = { { 0xa, 0x0004 }, { 0x8, 0x0004 },
+					   { 0x6, 0x00fb } };
+	static const unsigned b2[2][2] = { { 0xa, 0x000c }, { 0x6, 0x00f3 } };
+	static const unsigned c[4][2] = { { 0x5, 0x0001 }, { 0xa, 0x0000 },
+					  { 0x8, 0x0000 }, { 0xc, 0x0000 } };
+	static const unsigned d[3][2] = { { 0x8, 0x0080 }, { 0xc, 0x0080 },
+					  { 0x6, 0x0002 } };
+	static const unsigned e[1][2] = { { 0x4, 0x0001 } };
+
+	printf("\nset_function: what it writes, from the registers read\n");
+	check("pin 0 DAC_ADC after reset: 04 0001, 05 0001, then 06 00FE",
+	      t_writes(reset, 0, AD5593R_FUNC_DAC_ADC, a1, 3));
+	check("then pin 1 ADC: 04 0003 (rewrites pin 0's ADC bit), 06 00FC",
+	      t_writes(dac_adc0, 1, AD5593R_FUNC_ADC, a2, 2));
+	check("pin 2 OUTPUT_INPUT after reset: 0A 0004, 08 0004, 06 00FB",
+	      t_writes(reset, 2, AD5593R_FUNC_OUTPUT_INPUT, b1, 3));
+	check("then pin 3 INPUT: 0A 000C (rewrites pin 2's input bit), 06 00F3",
+	      t_writes(out_in2, 3, AD5593R_FUNC_INPUT, b2, 2));
+	check("pin 0 OPEN_DRAIN_INPUT to DAC: 05 first, then clears 0A, 08, 0C",
+	      t_writes(odi0, 0, AD5593R_FUNC_DAC, c, 4));
+	check("pin 7 OPEN_DRAIN, other pins kept: 08 0080, 0C 0080, 06 0002",
+	      t_writes(mixed, 7, AD5593R_FUNC_OPEN_DRAIN, d, 3));
+	check("the function it already has: one write, the same value",
+	      t_writes(mixed, 0, AD5593R_FUNC_ADC, e, 1));
+}
+
+static void test_functions(void)
+{
+	unsigned k, p, f, n = 0, codes = 0;
+	int ok = 1, back = 1, others = 1;
+
+	printf("\nPin functions (REGISTROS.md section 6)\n");
+	for (k = 0; k < AD5593R_FN_REGS; k++)
+		codes |= 1u << ad5593r_fn_reg(k);
+	check("the seven function registers: 0x4, 0x5, 0x6, 0x8, 0xA, 0xC, 0xD",
+	      codes == (1u << 0x4 | 1u << 0x5 | 1u << 0x6 | 1u << 0x8 |
+			1u << 0xa | 1u << 0xc | 1u << 0xd));
+	for (k = 0; k < T_N(t_funcs); k++)
+		if (t_codes(ad5593r_func_bits(t_funcs[k].function)) !=
+		    t_funcs[k].codes)
+			ok = 0;
+	check("each function sets the registers of the datasheet", ok);
+	check("written in order: GPIO_INPUT, ADC, DAC, GPIO_CONFIG, then open drain",
+	      t_pos(0xa) < t_pos(0x8) && t_pos(0x4) < t_pos(0x5) &&
+	      t_pos(0x8) < t_pos(0xc));
+	check("OTHER and values above the list have no registers",
+	      ad5593r_func_bits(AD5593R_FUNC_OTHER) == 0 &&
+	      ad5593r_func_bits(10) == 0 && ad5593r_func_bits(0xffffffffu) == 0);
+	/* Every pattern of the seven bits: a function, or OTHER. */
+	for (p = 0; p < 128; p++) {
+		f = ad5593r_func_of(p);
+		if (f == AD5593R_FUNC_OTHER)
+			continue;
+		n++;
+		if (ad5593r_func_bits(f) != p)
+			back = 0;
+	}
+	for (k = 0; k < T_N(t_funcs); k++)
+		if (ad5593r_func_of(ad5593r_func_bits(t_funcs[k].function)) !=
+		    t_funcs[k].function)
+			others = 0;
+	check("the 128 patterns: 10 are a function, the rest OTHER", n == 10 && back);
+	check("... each function reads back as itself", others);
+	check("no bit, and pull-down with ADC, are OTHER",
+	      ad5593r_func_of(0) == AD5593R_FUNC_OTHER &&
+	      ad5593r_func_of(1u << t_pos(0x6) | 1u << t_pos(0x4)) ==
+	      AD5593R_FUNC_OTHER);
 }
 
 /* --- no instance --------------------------------------------------------- */
@@ -353,7 +545,12 @@ static void test_no_instance(void)
 		     ad5593r_read_adc_code(c, 0, &u) == -EINVAL &&
 		     ad5593r_read_adc(c, 0, 2.5f, &f) == -EINVAL &&
 		     ad5593r_set_dac(c, 0, 2.5f, 1.0f) == -EINVAL &&
-		     ad5593r_get_dac(c, 0, 2.5f, &f) == -EINVAL;
+		     ad5593r_get_dac(c, 0, 2.5f, &f) == -EINVAL &&
+		     ad5593r_read_temperature(c, 2.5f, &f) == -EINVAL &&
+		     ad5593r_get_function(c, 0, &u) == -EINVAL &&
+		     ad5593r_set_function(c, 0, AD5593R_FUNC_ADC) == -EINVAL &&
+		     ad5593r_read_lines(c, &u) == -EINVAL &&
+		     ad5593r_set_lines(c, 0) == -EINVAL;
 	}
 	check("zeroed, other magic, no bus, NULL: -EINVAL or NULL everywhere", ok);
 	check("... outputs unchanged",
@@ -395,7 +592,10 @@ static void test_arguments(void)
 	ok = ad5593r_read_reg(&d, seq, 0, NULL) == -EINVAL &&
 	     ad5593r_read_adc_code(&d, 0, NULL) == -EINVAL &&
 	     ad5593r_read_adc(&d, 0, 2.5f, NULL) == -EINVAL &&
-	     ad5593r_get_dac(&d, 0, 2.5f, NULL) == -EINVAL;
+	     ad5593r_get_dac(&d, 0, 2.5f, NULL) == -EINVAL &&
+	     ad5593r_read_temperature(&d, 2.5f, NULL) == -EINVAL &&
+	     ad5593r_get_function(&d, 0, NULL) == -EINVAL &&
+	     ad5593r_read_lines(&d, NULL) == -EINVAL;
 	check("NULL output: -EINVAL", ok);
 	ok = ad5593r_read_reg(&d, rst, 0, &raw) == -EACCES &&
 	     ad5593r_update_reg(&d, rst, 0, 1, 0) == -EACCES;
@@ -410,17 +610,31 @@ static void test_arguments(void)
 	     ad5593r_read_adc_code(&d, 0xffffffffu, &u) == -EINVAL &&
 	     ad5593r_read_adc(&d, 8, 2.5f, &f) == -EINVAL &&
 	     ad5593r_set_dac(&d, 8, 2.5f, 1.0f) == -EINVAL &&
-	     ad5593r_get_dac(&d, 8, 2.5f, &f) == -EINVAL;
+	     ad5593r_get_dac(&d, 8, 2.5f, &f) == -EINVAL &&
+	     ad5593r_get_function(&d, 8, &u) == -EINVAL &&
+	     ad5593r_get_function(&d, 0xffffffffu, &u) == -EINVAL &&
+	     ad5593r_set_function(&d, 8, AD5593R_FUNC_PULLDOWN) == -EINVAL &&
+	     ad5593r_set_function(&d, 0xffffffffu, AD5593R_FUNC_ADC) == -EINVAL;
 	check("channel 8 and up: -EINVAL", ok);
+	ok = ad5593r_set_function(&d, 0, AD5593R_FUNC_OTHER) == -EINVAL &&
+	     ad5593r_set_function(&d, 0, 10) == -EINVAL &&
+	     ad5593r_set_function(&d, 7, 0xffffffffu) == -EINVAL;
+	check("set_function of OTHER or an unknown function: -EINVAL", ok);
+	ok = ad5593r_set_lines(&d, 0x100) == -ERANGE &&
+	     ad5593r_set_lines(&d, 0xffffffffu) == -ERANGE;
+	check("set_lines above 0xFF: -ERANGE", ok);
 	ok = 1;
 	for (k = 0; k < T_N(bad_vref); k++)
 		ok = ok && ad5593r_read_adc(&d, 0, bad_vref[k], &f) == -EINVAL &&
 		     ad5593r_set_dac(&d, 0, bad_vref[k], 1.0f) == -EINVAL &&
-		     ad5593r_get_dac(&d, 0, bad_vref[k], &f) == -EINVAL;
+		     ad5593r_get_dac(&d, 0, bad_vref[k], &f) == -EINVAL &&
+		     ad5593r_read_temperature(&d, bad_vref[k], &f) == -EINVAL;
 	ok = ok && ad5593r_read_adc(&d, 0, nan, &f) == -EINVAL &&
 	     ad5593r_set_dac(&d, 0, inf, 1.0f) == -EINVAL &&
 	     ad5593r_get_dac(&d, 0, nan, &f) == -EINVAL &&
-	     ad5593r_read_adc(&d, 0, inf, &f) == -EINVAL;
+	     ad5593r_read_adc(&d, 0, inf, &f) == -EINVAL &&
+	     ad5593r_read_temperature(&d, nan, &f) == -EINVAL &&
+	     ad5593r_read_temperature(&d, inf, &f) == -EINVAL;
 	check("vref outside 1 to 5.5 V, infinite or NaN: -EINVAL", ok);
 	check("set_dac with NaN volts: -EINVAL, before the bus",
 	      ad5593r_set_dac(&d, 0, 2.5f, nan) == -EINVAL);
@@ -458,6 +672,9 @@ static void pure_tests(void)
 	test_table();
 	test_words();
 	test_volts();
+	test_temperature();
+	test_functions();
+	test_function_writes();
 	test_no_instance();
 	test_arguments();
 }

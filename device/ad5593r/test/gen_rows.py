@@ -19,7 +19,9 @@ Rules (the decisions of the project on top of REGISTROS.md):
   LOCK or RST, or it is a *_CONFIG register in the table of section 7.1
   (it changes how a pin drives). The data of the outputs (GPIO_OUTPUT,
   also in 7.1, and LDAC_MODE) is EFFECT alone: normal operation;
-- LIVE when its effects say it changes by itself ("cambia solo").
+- LIVE when its effects say it changes by itself ("cambia solo");
+- CLEARS when its effects have RST: the reset clears every register, like
+  REG_RESET of device/sx1509b.
 """
 import os, re
 
@@ -58,6 +60,8 @@ for l in s4.split('\n'):
         flags.append('X_EFFECT')
     if config:
         flags.append('X_DANGER')
+    if '`RST`' in eff:
+        flags.append('X_CLEARS')
     rows.append((code, name, size, flags))
 
 assert len(rows) == 14, len(rows)

@@ -1,22 +1,28 @@
 /*
- * ad5593r_check - board test of the ad5593r library, on one chip already
- * selected (its A0 set by whatever the board uses, before the run).
+ * ad5593r_check - board test of the ad5593r library, on one AD5593R at
+ * 0x10 or 0x11.
  *
  * Levels, one per run (LEEME.md, "Prueba en la placa", has the exact list
  * of what each one emits):
  * - no option: reads only, each one a pointer byte and two bytes: the 13
- *   control registers (pointer 0x7r) and the eight DAC input registers
- *   (0x5n). The only bytes written are pointer bytes; the tap checks it;
- * - -i: also converts each channel configured as an ADC input. That writes
- *   ADC_SEQ: its value is saved first and written back at the end, also
- *   after a failure, an abort or a signal; then one DAC readback;
- * - -o: also writes the DAC input register of each channel configured as
- *   a DAC with the code it already holds (read, write what was read, read
+ *   control registers (pointer 0x7r), the function of each pin
+ *   (get_function) and the eight DAC input registers (0x5n). The only
+ *   bytes written are pointer bytes; the tap checks it;
+ * - -l: also reads the level of the pins configured as digital inputs
+ *   (read_lines, pointer 0x60). Still reads only;
+ * - -i: also converts each pin configured as an analog input and the
+ *   temperature indicator, and reads DAC 0 back with ADC_SEQ as the
+ *   library left it (a measurement, p24). That writes ADC_SEQ: its value
+ *   is saved first and written back at the end, also after a failure, an
+ *   abort or a signal;
+ * - -o: also writes the DAC input register of each pin configured as a
+ *   DAC with the code it already holds (read, write what was read, read
  *   back). Only with LDAC_MODE 00 or 01 and ALL_DAC 0.
- * -i and -o run only if the read-only part had no failure, and stop at
- * their first failure. No option changes the function of a pin, a range,
- * the reference, LDAC_MODE or the lock, resets the chip or writes
- * GPIO_OUTPUT.
+ * -l, -i and -o run only if the read-only part had no failure, and stop at
+ * their first failure. No option changes the function of a pin
+ * (set_function), a digital output (set_lines), a range, the reference,
+ * LDAC_MODE or the lock, or resets the chip: set_function and set_lines
+ * are tested on the PC only, by their argument checks.
  *
  * After an abort no library call is made; the program's own transfers
  * (not the library's) put back ADC_SEQ (-i) or the DAC input registers
@@ -73,7 +79,9 @@ static void check(const char *name, int ok)
 #define P_DAC_WR 0x10
 #define P_ADC_RD 0x40
 #define P_DAC_RD 0x50
+#define P_GPIO_RD 0x60
 #define P_REG_RD 0x70
+#define SEQ_TEMP 0x0100
 
 /* Control registers, by code. */
 #define C_NOP 0x0
@@ -104,12 +112,15 @@ static const struct {
 };
 
 #define LEVEL_READ 0
-#define LEVEL_INPUTS 1
-#define LEVEL_OUTPUTS 2
+#define LEVEL_LINES 1
+#define LEVEL_INPUTS 2
+#define LEVEL_OUTPUTS 3
 
-static const char *const level_names[3] = {
-	"read_only", "inputs", "outputs_same"
+static const char *const level_names[4] = {
+	"read_only", "lines", "inputs", "outputs_same"
 };
+
+static const char *const level_opts[4] = { "", "-l", "-i", "-o" };
 
 static struct {
 	unsigned bus;
@@ -214,16 +225,18 @@ static struct {
  * The guard: what the step running now may emit, checked by the tap on
  * every transaction, whatever the library under test does. Reads: a
  * pointer byte and two bytes, at the chip's address, of a control register
- * (0x70, 0x72-0x7D) or a DAC input register (0x50-0x57); the ADC (0x40)
- * only in -i. Writes: none in the read-only part; in -i, ADC_SEQ with the
- * word of the call running or the saved value; in -o, the DAC input
- * register of the channel running, with the code it held. Anything else
- * stops the whole run. The program's own transfers (own_xfer) are not the
- * library's: they are not checked, and they are told apart in the report.
+ * (0x70, 0x72-0x7D) or a DAC input register (0x50-0x57); the GPIO readback
+ * (0x60) only in -l; the ADC (0x40) only in -i. Writes: none in the
+ * read-only part and in -l; in -i, ADC_SEQ with the word of the call
+ * running or the saved value; in -o, the DAC input register of the channel
+ * running, with the code it held. Anything else stops the whole run. The
+ * program's own transfers (own_xfer) are not the library's: they are not
+ * checked, and they are told apart in the report.
  */
 #define G_READ 0
 #define G_INPUTS 1		/* ADC_SEQ = guard.word or guard.seq */
 #define G_OUTPUTS 2		/* DAC guard.ch = guard.word */
+#define G_LINES 3		/* also reads 0x60 */
 
 static struct {
 	int mode;
@@ -313,7 +326,9 @@ static void guard_check(unsigned addr, const uint8_t *tx, size_t tx_len,
 		ok = 0;
 	else if (rx_len)
 		ok = tx_len == 1 && rx_len == 2 &&
-		     (readable(tx[0]) || (tx[0] == P_ADC_RD && guard.mode == G_INPUTS));
+		     (readable(tx[0]) ||
+		      (tx[0] == P_ADC_RD && guard.mode == G_INPUTS) ||
+		      (tx[0] == P_GPIO_RD && guard.mode == G_LINES));
 	else
 		ok = write_allowed(tx, tx_len);
 	if (ok)
@@ -497,12 +512,20 @@ static struct {
 	const char *state;
 	int init_r;
 	unsigned init_reads, init_writes, read_only_writes;
-	int regs_ok, dacs_ok;
+	int regs_ok, funcs_ok, dacs_ok;
 	unsigned reg[16];	/* the control registers, from the tap */
+	unsigned func[CHANNELS];	/* get_function of each pin */
 	unsigned dac_code[CHANNELS];	/* DAC input registers, from the tap */
 	int dac_v_ok[CHANNELS];
 	float dac_v[CHANNELS];
-	const char *inputs, *outputs;
+	const char *lines, *inputs, *outputs;
+	/* -l */
+	unsigned input_pins, lines_word, lines_levels;
+	int lines_read;
+	/* -i: the temperature */
+	int temp_ok;
+	unsigned temp_code;
+	float temp_c;
 	/* -i */
 	unsigned seq_saved;
 	int seq_dirty, seq_wrote, seq_after_read, seq_after_r;
@@ -510,9 +533,11 @@ static struct {
 	int adc_ok[CHANNELS];
 	unsigned adc_code[CHANNELS];
 	float adc_v[CHANNELS];
-	int dac_after_seq;	/* -1 not read, 0 bad, 1 good */
+	int dac_seq_read, dac_seq_r;	/* get_dac with ADC_SEQ = TEMP */
+	unsigned dac_seq_word;
 	/* -o */
 	int dac_dirty, dac_wrote;
+	unsigned dac_written;	/* the channels -o wrote */
 	unsigned rewritten;
 	int failed;
 } chip;
@@ -671,6 +696,117 @@ static const char *functions(unsigned n, char *buf, size_t size)
 	return buf;
 }
 
+/*
+ * The program's own reading of REGISTROS.md section 6: the function of
+ * each set of bits, as functions() spells it. Anything else is OTHER.
+ */
+static const struct {
+	const char *bits;
+	unsigned function;
+	const char *name;
+} own_funcs[] = {
+	{ "pulldown", AD5593R_FUNC_PULLDOWN, "pulldown" },
+	{ "adc", AD5593R_FUNC_ADC, "adc" },
+	{ "dac", AD5593R_FUNC_DAC, "dac" },
+	{ "adc+dac", AD5593R_FUNC_DAC_ADC, "dac_adc" },
+	{ "gpio_in", AD5593R_FUNC_INPUT, "input" },
+	{ "gpio_out", AD5593R_FUNC_OUTPUT, "output" },
+	{ "gpio_out+open_drain", AD5593R_FUNC_OPEN_DRAIN, "open_drain" },
+	{ "tristate", AD5593R_FUNC_TRISTATE, "tristate" },
+	{ "gpio_out+gpio_in", AD5593R_FUNC_OUTPUT_INPUT, "output_input" },
+	{ "gpio_out+open_drain+gpio_in", AD5593R_FUNC_OPEN_DRAIN_INPUT,
+	  "open_drain_input" },
+};
+
+#define N_OWN_FUNCS (sizeof(own_funcs) / sizeof(own_funcs[0]))
+
+static unsigned own_function(unsigned n)
+{
+	char f[96];
+	size_t k;
+
+	functions(n, f, sizeof(f));
+	for (k = 0; k < N_OWN_FUNCS; k++)
+		if (!strcmp(f, own_funcs[k].bits))
+			return own_funcs[k].function;
+	return AD5593R_FUNC_OTHER;
+}
+
+static const char *fname(unsigned function)
+{
+	size_t k;
+
+	for (k = 0; k < N_OWN_FUNCS; k++)
+		if (own_funcs[k].function == function)
+			return own_funcs[k].name;
+	return function == AD5593R_FUNC_OTHER ? "other" : "UNKNOWN_VALUE";
+}
+
+/* The pins whose function is one of a, b, c. */
+static unsigned pins_with(unsigned a, unsigned b, unsigned c)
+{
+	unsigned n, mask = 0;
+
+	for (n = 0; n < CHANNELS; n++)
+		if (chip.func[n] == a || chip.func[n] == b || chip.func[n] == c)
+			mask |= 1u << n;
+	return mask;
+}
+
+/*
+ * get_function of each pin, against the tap: seven reads, one of each
+ * function register, giving what the read-only part read, and the function
+ * the program reads in those bits.
+ */
+static void pin_functions(void)
+{
+	static const unsigned fregs[7] = { C_ADC, C_DAC, C_PULLDWN, C_GPO, C_GPI,
+					   C_OD, C_TS };
+	unsigned n, i, k, f, seen, bad_frames = 0, bad_func = 0, errs = 0;
+	int r;
+	char s[32];
+
+	printf("  get_function of the eight pins\n");
+	for (n = 0; n < CHANNELS && !stop; n++) {
+		f = T_SENT32;
+		tap_on();
+		r = ad5593r_get_function(&chip.dev, n, &f);
+		tap_off();
+		if (stop)
+			return;
+		seen = 0;
+		for (i = 0; i < tap_n(); i++)
+			for (k = 0; k < 7; k++)
+				if (read_ok(i, P_REG_RD | fregs[k]) &&
+				    rx_word(i) == chip.reg[fregs[k]])
+					seen |= 1u << k;
+		if (r) {
+			printf("    I/O%u: get_function %s\n", n, rstr(r, s, sizeof(s)));
+			tap_dump("      ");
+			errs++;
+			continue;
+		}
+		if (tap_n() != 7 || seen != 0x7fu) {
+			tap_dump("      ");
+			bad_frames++;
+		}
+		if (f != own_function(n)) {
+			printf("    I/O%u: get_function gives %u (%s), the bits say %s\n",
+			       n, f, fname(f), fname(own_function(n)));
+			bad_func++;
+		}
+		chip.func[n] = f;
+	}
+	if (stop)
+		return;
+	check("get_function, pins 0-7: no error", errs == 0);
+	check("... seven reads, one of each function register, as read before",
+	      bad_frames == 0);
+	check("... the function of the bits of each pin (REGISTROS.md section 6)",
+	      bad_func == 0);
+	chip.funcs_ok = errs == 0 && bad_frames == 0 && bad_func == 0;
+}
+
 static void print_config(void)
 {
 	unsigned g = chip.reg[C_GEN], pd = chip.reg[C_PD_REF];
@@ -692,13 +828,14 @@ static void print_config(void)
 	printf("    GPIO_OUTPUT  0x%04X\n", chip.reg[C_GPIO_OUT]);
 	for (n = 0; n < CHANNELS; n++) {
 		functions(n, f, sizeof(f));
-		if (strchr(f, '+'))
+		printf("    I/O%u: %-16s (bits: %s)\n", n,
+		       chip.funcs_ok ? fname(chip.func[n]) : "?", f);
+		if (chip.funcs_ok && chip.func[n] == AD5593R_FUNC_OTHER)
 			several = 1;
-		printf("    I/O%u: %s\n", n, f);
 	}
 	if (several)
-		printf("    note: a pin with several functions takes the last one written (p23),\n"
-		       "          except DAC+ADC (a DAC that the ADC reads) and gpio_out+gpio_in\n");
+		printf("    note: a pin that is \"other\" has no bit, or bits of several functions:\n"
+		       "          it takes the last one written (p23); not a failure\n");
 	if (chip.reg[C_LDAC] & 3u)
 		printf("    note: LDAC_MODE is not 00: a DAC write waits in the input register\n");
 	if (g >> 6 & 1u)
@@ -847,10 +984,12 @@ static void read_only_part(void)
 	printf("  the 13 readable control registers (register layer), twice each\n");
 	registers();
 	if (!stop && chip.regs_ok)
+		pin_functions();
+	if (!stop && chip.regs_ok)
 		print_config();
 	if (!stop && chip.regs_ok)
 		dac_readback();
-	if (!stop && chip.dacs_ok)
+	if (!stop && chip.dacs_ok && chip.funcs_ok)
 		threads();
 	chip.read_only_writes = guard.writes - w0;
 	if (stop)
@@ -900,6 +1039,8 @@ static void restore_dac(void)
 	if (!chip.dac_dirty)
 		return;
 	for (n = 0; n < CHANNELS; n++) {
+		if (!(chip.dac_written >> n & 1u))
+			continue;
 		for (t = 0; t < RESTORE_TRIES; t++) {
 			now = 0;
 			rr = own_read(P_DAC_RD | n, &now);
@@ -951,13 +1092,52 @@ static const char *ptr_name(const uint8_t *tx, size_t len, char *buf,
 	return buf;
 }
 
-/* --- level 2: the ADC inputs --------------------------------------------- */
-
 static const char *outcome(int f0)
 {
 	return aborted ? "aborted" : stop ? "interrupted" :
 	       failures > f0 ? "failed" : "tested";
 }
+
+/* --- level 1: the digital inputs ----------------------------------------- */
+
+static void lines_part(void)
+{
+	unsigned levels = T_SENT32;
+	int r, f0 = failures;
+	char s[32];
+
+	chip.input_pins = pins_with(AD5593R_FUNC_INPUT, AD5593R_FUNC_OUTPUT_INPUT,
+				    AD5593R_FUNC_OPEN_DRAIN_INPUT);
+	printf("  digital inputs (-l): the pins that are input, output_input or open_drain_input\n");
+	if (!chip.input_pins) {
+		printf("    no pin is a digital input: nothing read\n");
+		chip.lines = "no_input_pins";
+		return;
+	}
+	guard_set(G_LINES, 0, 0);
+	tap_on();
+	r = ad5593r_read_lines(&chip.dev, &levels);
+	tap_off();
+	guard_set(G_READ, 0, 0);
+	tap_dump("      ");
+	if (stop) {
+		chip.lines = outcome(f0);
+		return;
+	}
+	check("read_lines: one read, pointer 0x60, levels = the second byte",
+	      r == 0 && tap_n() == 1 && read_ok(0, P_GPIO_RD) &&
+	      levels == (rx_word(0) & 0xffu));
+	printf("    read_lines %s, levels 0x%02X; input pins 0x%02X\n",
+	       rstr(r, s, sizeof(s)), levels, chip.input_pins);
+	if (!r && tap_n() == 1) {
+		chip.lines_read = 1;
+		chip.lines_word = rx_word(0);
+		chip.lines_levels = levels;
+	}
+	chip.lines = outcome(f0);
+}
+
+/* --- level 2: the ADC inputs and the temperature ------------------------- */
 
 static void one_input(unsigned n)
 {
@@ -1001,21 +1181,91 @@ static void one_input(unsigned n)
 	}
 }
 
+/* The two formulas of p19, as printed, by the ADC range. */
+static double own_celsius(unsigned code, unsigned range, double vref)
+{
+	if (range == 1)
+		return 25.0 + ((double)code - (0.5 / vref) * 4095.0) /
+			      (2.654 * (2.5 / vref));
+	return 25.0 + ((double)code - (0.5 / (2.0 * vref)) * 4095.0) /
+		      (1.327 * (2.5 / vref));
+}
+
+static void temperature(void)
+{
+	unsigned range;
+	float c = T_SENTF;
+	double want = 0.0, d = 1.0;
+	int r;
+	char s[32];
+
+	guard_set(G_INPUTS, SEQ_TEMP, 0);
+	tap_on();
+	r = ad5593r_read_temperature(&chip.dev, opt.vref, &c);
+	tap_off();
+	tap_dump("      ");
+	if (stop)
+		return;
+	if (tap_n() == 3) {
+		range = (rx_word(0) & 0x20u) ? 2u : 1u;
+		want = own_celsius(rx_word(2) & 0xfffu, range, (double)opt.vref);
+		d = (double)c - want;
+	}
+	check("read_temperature: GEN_CTRL_REG, ADC_SEQ = TEMP, pointer 0x40, mark 8; p19",
+	      r == 0 && tap_n() == 3 && read_ok(0, P_REG_RD | C_GEN) &&
+	      write_ok(1, P_ADC_SEQ, SEQ_TEMP) && read_ok(2, P_ADC_RD) &&
+	      rx_word(2) >> 12 == 8u && d < 1e-3 && d > -1e-3);
+	printf("    temperature: read_temperature %s, code 0x%03X, %.2f C\n",
+	       rstr(r, s, sizeof(s)), tap_n() == 3 ? rx_word(2) & 0xfffu : 0u,
+	       (double)c);
+	if (!r && tap_n() == 3) {
+		chip.temp_ok = 1;
+		chip.temp_code = rx_word(2) & 0xfffu;
+		chip.temp_c = c;
+		if (!(c >= -40.0f && c <= 105.0f))
+			printf("    note: outside -40 to +105 C, the range of the indicator (p5)\n");
+	}
+}
+
+/*
+ * get_dac of channel 0 with ADC_SEQ as the library leaves it (TEMP, after
+ * read_temperature). The datasheet reads a DAC back only with no sequence
+ * running (p24) and does not say what it gives otherwise: a measurement,
+ * where -EBADMSG (another mark) is a result, not a failure.
+ */
+static void dac_in_sequence(void)
+{
+	float v = T_SENTF;
+	char s[32];
+
+	tap_on();
+	chip.dac_seq_r = ad5593r_get_dac(&chip.dev, 0, opt.vref, &v);
+	tap_off();
+	tap_dump("      ");
+	if (stop)
+		return;
+	chip.dac_seq_read = 1;
+	chip.dac_seq_word = tap_n() == 2 ? rx_word(1) : 0;
+	printf("    get_dac of channel 0 with ADC_SEQ 0x%04X: %s, word 0x%04X (read-only part: 0x%04X)\n",
+	       SEQ_TEMP, rstr(chip.dac_seq_r, s, sizeof(s)), chip.dac_seq_word,
+	       0x8000u | chip.dac_code[0]);
+	check("get_dac with ADC_SEQ as the library left it: 0 or -EBADMSG",
+	      chip.dac_seq_r == 0 || chip.dac_seq_r == -EBADMSG);
+}
+
 static void inputs_part(void)
 {
 	const struct ad5593r_reg *seq = creg("ADC_SEQ");
 	uint32_t now = 0;
-	unsigned n, mask = chip.reg[C_ADC] & 0xffu, code = 0;
-	float v;
+	unsigned n, mask;
 	int r, f0 = failures;
 
-	printf("  ADC inputs (-i): the channels configured as ADC\n");
+	mask = pins_with(AD5593R_FUNC_ADC, AD5593R_FUNC_DAC_ADC,
+			 AD5593R_FUNC_ADC);
+	printf("  ADC inputs (-i): the pins that are adc or dac_adc, and the temperature\n");
 	chip.inputs = "error";
-	if (!mask) {
-		printf("    no channel is configured as ADC: nothing written\n");
-		chip.inputs = "no_adc_channels";
-		return;
-	}
+	if (!mask)
+		printf("    no pin is adc or dac_adc: only the temperature\n");
 	tap_on();
 	r = ad5593r_read_reg(&chip.dev, seq, 0, &now);
 	tap_off();
@@ -1025,7 +1275,7 @@ static void inputs_part(void)
 		return;
 	}
 	chip.seq_saved = rx_word(0);
-	printf("    ADC_SEQ before: 0x%04X; ADC channels 0x%02X\n", chip.seq_saved,
+	printf("    ADC_SEQ before: 0x%04X; ADC pins 0x%02X\n", chip.seq_saved,
 	       mask);
 	i2c_lock(bus);
 	guard.seq = chip.seq_saved;
@@ -1036,6 +1286,10 @@ static void inputs_part(void)
 	for (n = 0; n < CHANNELS && !stop && failures == f0; n++)
 		if (mask >> n & 1u)
 			one_input(n);
+	if (!stop && failures == f0)
+		temperature();
+	if (!stop && failures == f0)
+		dac_in_sequence();
 
 	/* Back to the saved value, by the register layer: write_reg, update_reg. */
 	if (!stop && failures == f0) {
@@ -1069,26 +1323,20 @@ static void inputs_part(void)
 	chip.inputs = outcome(f0);
 	guard_set(G_READ, 0, 0);
 	restore_seq();
-
-	/* After the conversions: the chip still answers a DAC readback. */
-	if (!stop) {
-		chip.dac_after_seq = one_get_dac(0, &v, &code) &&
-				     code == chip.dac_code[0];
-		check("after the conversions, get_dac of channel 0 reads as before",
-		      chip.dac_after_seq);
-	}
 }
 
 /* --- level 3: the DAC outputs with their own codes ----------------------- */
 
 static void outputs_part(void)
 {
-	unsigned n, mask = chip.reg[C_DAC] & 0xffu, ldac = chip.reg[C_LDAC] & 3u;
+	unsigned n, mask, ldac = chip.reg[C_LDAC] & 3u;
 	unsigned code = 0, back = 0;
 	float v, v2;
 	int r, f0 = failures;
 
-	printf("  DAC outputs (-o): each DAC channel written with the code it holds\n");
+	mask = pins_with(AD5593R_FUNC_DAC, AD5593R_FUNC_DAC_ADC,
+			 AD5593R_FUNC_DAC);
+	printf("  DAC outputs (-o): each pin that is dac or dac_adc written with the code it holds\n");
 	chip.outputs = "error";
 	if (ldac > 1) {
 		printf("    LDAC_MODE is %u%u, not 00 or 01: nothing written\n",
@@ -1102,7 +1350,7 @@ static void outputs_part(void)
 		return;
 	}
 	if (!mask) {
-		printf("    no channel is configured as DAC: nothing written\n");
+		printf("    no pin is dac or dac_adc: nothing written\n");
 		chip.outputs = "no_dac_channels";
 		return;
 	}
@@ -1120,6 +1368,7 @@ static void outputs_part(void)
 		       (double)v, (double)v);
 		guard_set(G_OUTPUTS, code, n);
 		chip.dac_dirty = chip.dac_wrote = 1;
+		chip.dac_written |= 1u << n;
 		tap_on();
 		r = ad5593r_set_dac(&chip.dev, n, opt.vref, v);
 		tap_off();
@@ -1153,8 +1402,7 @@ static void run_chip(void)
 
 	printf("\nChip at 0x%02X (vref %.4f V)\n", opt.addr, (double)opt.vref);
 	chip.state = "error";
-	chip.inputs = chip.outputs = "skipped";
-	chip.dac_after_seq = -1;
+	chip.lines = chip.inputs = chip.outputs = "skipped";
 	i2c_lock(bus);
 	guard.addr = opt.addr;
 	guard.mode = G_READ;
@@ -1163,14 +1411,18 @@ static void run_chip(void)
 		goto out;
 	chip.state = "ok";
 	read_only_part();
-	/* What has an effect runs only after a clean read-only part. */
+	/* The other levels run only after a clean read-only part. */
 	if (opt.level != LEVEL_READ && !stop && failures) {
 		printf("\n  the read-only part failed: %s NOT run\n",
-		       opt.level == LEVEL_INPUTS ? "-i" : "-o");
-		if (opt.level == LEVEL_INPUTS)
+		       level_opts[opt.level]);
+		if (opt.level == LEVEL_LINES)
+			chip.lines = "not_run";
+		else if (opt.level == LEVEL_INPUTS)
 			chip.inputs = "not_run";
 		else
 			chip.outputs = "not_run";
+	} else if (!stop && opt.level == LEVEL_LINES) {
+		lines_part();
 	} else if (!stop && opt.level == LEVEL_INPUTS) {
 		inputs_part();
 	} else if (!stop && opt.level == LEVEL_OUTPUTS) {
@@ -1209,9 +1461,9 @@ static void summary(void)
 	printf(" init_reads=%u init_writes=%u", chip.init_reads, chip.init_writes);
 	if (chip.dev.magic)
 		printf(" read_only_writes=%u", chip.read_only_writes);
-	printf(" vref_v=%.4f level=%s inputs=%s outputs=%s seq_restored=%s dac_restored=%s library_unexpected_writes=%u failed=%d\n",
-	       (double)opt.vref, level_names[opt.level], chip.inputs,
-	       chip.outputs,
+	printf(" vref_v=%.4f level=%s lines=%s inputs=%s outputs=%s seq_restored=%s dac_restored=%s library_unexpected_writes=%u failed=%d\n",
+	       (double)opt.vref, level_names[opt.level], chip.lines,
+	       chip.inputs, chip.outputs,
 	       chip.seq_dirty ? "NO" : chip.seq_wrote ? "yes" : "n/a",
 	       chip.dac_dirty ? "NO" : chip.dac_wrote ? "yes" : "n/a",
 	       lib_bad.n, chip.failed);
@@ -1239,10 +1491,19 @@ static void summary(void)
 	       chip.reg[C_LDAC] >> 1 & 1u, chip.reg[C_LDAC] & 1u, g >> 8 & 1u,
 	       g >> 9 & 1u, chip.reg[C_ADC_SEQ] >> 9 & 1u,
 	       chip.reg[C_ADC_SEQ] >> 8 & 1u, chip.reg[C_ADC_SEQ] & 0xffu);
-	printf("SUMMARY channels");
-	for (n = 0; n < CHANNELS; n++)
-		printf(" io%u=%s", n, functions(n, f, sizeof(f)));
-	printf("\n");
+	if (chip.funcs_ok) {
+		printf("SUMMARY functions");
+		for (n = 0; n < CHANNELS; n++) {
+			printf(" io%u=%s", n, fname(chip.func[n]));
+			if (chip.func[n] == AD5593R_FUNC_OTHER)
+				printf(":%s", functions(n, f, sizeof(f)));
+		}
+		printf("\n");
+	}
+	if (chip.lines_read)
+		printf("SUMMARY lines input_pins=0x%02X levels=0x%02X word=0x%04X\n",
+		       chip.input_pins, chip.lines_levels & chip.input_pins,
+		       chip.lines_word);
 	if (chip.dacs_ok) {
 		printf("SUMMARY dac_input");
 		for (n = 0; n < CHANNELS; n++) {
@@ -1264,9 +1525,18 @@ static void summary(void)
 			if (chip.adc_ok[n])
 				printf(" io%u_code=0x%03X io%u_v=%.6f", n,
 				       chip.adc_code[n], n, (double)chip.adc_v[n]);
-		printf(" dac_readback_after=%s\n",
-		       chip.dac_after_seq < 0 ? "NOT_READ" :
-		       chip.dac_after_seq ? "ok" : "BAD");
+		if (chip.temp_ok)
+			printf(" temp_code=0x%03X temp_c=%.2f", chip.temp_code,
+			       (double)chip.temp_c);
+		else
+			printf(" temp=NOT_READ");
+		printf("\n");
+		if (chip.dac_seq_read)
+			printf("SUMMARY dac_readback_in_sequence adc_seq=0x%04X result=%s word=0x%04X same_as_before=%s\n",
+			       SEQ_TEMP, sstr(chip.dac_seq_r, s, sizeof(s)),
+			       chip.dac_seq_word,
+			       chip.dac_seq_word == (0x8000u | chip.dac_code[0]) ?
+			       "yes" : "no");
 	}
 	if (opt.level == LEVEL_OUTPUTS)
 		printf("SUMMARY outputs ldac_mode=%u%u all_dac=%u dac_channels=0x%02X rewritten=%u\n",
@@ -1296,15 +1566,17 @@ static void on_alarm(int sig)
 
 static void usage(const char *argv0)
 {
-	printf("usage: %s -b bus -a addr [-v vref] [-i | -o]\n"
+	printf("usage: %s -b bus [-a addr] [-v vref] [-l | -i | -o]\n"
 	       "  -b bus    /dev/i2c-<bus>; required\n"
-	       "  -a addr   10 or 11 (hex): the address of the selected chip; required\n"
+	       "  -a addr   10 or 11 (hex), the address set by the A0 pin. Default 10\n"
 	       "  -v vref   reference voltage of the chip, in V, 1 to 5.5. Default 2.5;\n"
 	       "            required with -i and -o\n"
-	       "  (none)    reads only: control registers, DAC input registers\n"
-	       "  -i        also WRITES ADC_SEQ to convert the ADC channels, and\n"
-	       "            writes back its value\n"
-	       "  -o        also WRITES each DAC channel with the code it holds\n",
+	       "  (none)    reads only: control registers, pin functions, DAC input\n"
+	       "            registers\n"
+	       "  -l        also reads the digital inputs (pointer 0x60); reads only\n"
+	       "  -i        also WRITES ADC_SEQ to convert the ADC pins and the\n"
+	       "            temperature, and writes back its value\n"
+	       "  -o        also WRITES each DAC pin with the code it holds\n",
 	       argv0);
 }
 
@@ -1316,7 +1588,8 @@ static int parse(int argc, char **argv)
 	int c, levels = 0;
 
 	opt.vref = 2.5f;
-	while ((c = getopt(argc, argv, "b:a:v:io")) != -1) {
+	opt.addr = 0x10;
+	while ((c = getopt(argc, argv, "b:a:v:lio")) != -1) {
 		switch (c) {
 		case 'b':
 			v = strtoul(optarg, &end, 10);
@@ -1341,6 +1614,10 @@ static int parse(int argc, char **argv)
 			opt.vref = (float)d;
 			opt.have_vref = 1;
 			break;
+		case 'l':
+			opt.level = LEVEL_LINES;
+			levels++;
+			break;
 		case 'i':
 			opt.level = LEVEL_INPUTS;
 			levels++;
@@ -1353,9 +1630,10 @@ static int parse(int argc, char **argv)
 			return -1;
 		}
 	}
-	if (optind != argc || levels > 1 || !opt.have_bus || !opt.have_addr)
+	if (optind != argc || levels > 1 || !opt.have_bus)
 		return -1;
-	if (opt.level != LEVEL_READ && !opt.have_vref)
+	if ((opt.level == LEVEL_INPUTS || opt.level == LEVEL_OUTPUTS) &&
+	    !opt.have_vref)
 		return -1;
 	return 0;
 }
@@ -1392,10 +1670,13 @@ int main(int argc, char **argv)
 		printf("\nRESULT: FAIL (bad options)\n");
 		return 1;
 	}
-	printf("options: bus %u, address 0x%02X, vref %.4f V%s, level %s (%s)\n",
-	       opt.bus, opt.addr, (double)opt.vref,
-	       opt.have_vref ? "" : " (default)", level_names[opt.level],
+	printf("options: bus %u, address 0x%02X%s, vref %.4f V%s, level %s (%s)\n",
+	       opt.bus, opt.addr, opt.have_addr ? "" : " (default)",
+	       (double)opt.vref, opt.have_vref ? "" : " (default)",
+	       level_names[opt.level],
 	       opt.level == LEVEL_READ ? "reads only, writes only pointer bytes" :
+	       opt.level == LEVEL_LINES ?
+	       "reads only, also the digital inputs" :
 	       opt.level == LEVEL_INPUTS ?
 	       "WRITES ADC_SEQ to convert, then its value back" :
 	       "WRITES each DAC with the code it holds");
