@@ -15,7 +15,7 @@
  * the second time) and passes the handle to every part that uses it.
  */
 #define I2C0_PATH "/dev/i2c-0"	/* LTC2975 x3, MAX31730 */
-#define I2C1_PATH "/dev/i2c-1"	/* TPS6287 x3, SX1509B x2 */
+#define I2C1_PATH "/dev/i2c-1"	/* TPS6287 x3, SX1509B x2, EMC2305 */
 
 /*
  * The bus of the three AD5593R is not known (DUDAS.md 14): this one is a
@@ -149,6 +149,20 @@ struct an_chip {
 };
 
 extern const struct an_chip an_chips[AN_CHIPS];
+
+/* Fans: one EMC2305 on I2C1_PATH (ideas.md section 6). */
+#define FAN_ADDR 0x4d
+
+/* One fan: its name, the EMC2305 channel that drives it, its poles. */
+struct fan {
+	const char *name;
+	unsigned channel;	/* 1 to 5: PWM1/TACH1 to PWM5/TACH5 */
+	unsigned poles;		/* 1 to 4, what the chip cannot know */
+};
+
+#define FANS 5
+
+extern const struct fan fans[FANS];
 
 /* Analog inputs: one ADS7953 on ADC_SPI_PATH. */
 struct adc_input {

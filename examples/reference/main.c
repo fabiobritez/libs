@@ -3,11 +3,11 @@
  *
  *   reference            reads: identifies the chips and prints the power
  *                        telemetry, the temperatures, the core supply
- *                        setpoints, the I/O expander lines and the ADC
- *                        channels. It writes no configuration.
+ *                        setpoints, the I/O expander lines, the fans and
+ *                        the ADC channels. It writes no configuration.
  *   reference configure  WRITES the firmware configuration first (LTC2975
  *                        limits and VOUT_COMMAND, TPS6287 VSET), then
- *                        reads as above.
+ *                        reads as above. It writes nothing to the fans.
  *   reference analog     reads the three AD5593R, and nothing else.
  *
  * The read mode is not free of effects in two chips: reading the levels of
@@ -39,6 +39,7 @@
 #include "adc.h"
 #include "analog.h"
 #include "board.h"
+#include "fans.h"
 #include "gpio.h"
 #include "power.h"
 #include "thermal.h"
@@ -96,6 +97,7 @@ int main(int argc, char **argv)
 	struct max31730 th;
 	struct tps6287 vc[VC_RAILS];
 	struct sx1509b io[GPIO_CHIPS];
+	struct emc2305 fan;
 	struct ads7953 adc;
 	struct i2c *i2c0, *i2c1;
 	struct spi *spi;
@@ -118,6 +120,7 @@ int main(int argc, char **argv)
 	memset(&th, 0, sizeof(th));
 	memset(vc, 0, sizeof(vc));
 	memset(io, 0, sizeof(io));
+	memset(&fan, 0, sizeof(fan));
 	memset(&adc, 0, sizeof(adc));
 
 	i2c0 = open_i2c(I2C0_PATH);
@@ -137,6 +140,8 @@ int main(int argc, char **argv)
 			      vcore_report(vc));
 	printf("-- I/O expanders\n");
 	done("I/O expanders", !i2c1 || gpio_init(i2c1, io) || gpio_report(io));
+	printf("-- fans\n");
+	done("fans", !i2c1 || fans_init(i2c1, &fan) || fans_report(&fan));
 	printf("-- ADC\n");
 	done("ADC", !spi || adc_init(spi, &adc) || adc_report(&adc));
 

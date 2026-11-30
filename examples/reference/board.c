@@ -145,6 +145,19 @@ const struct an_chip an_chips[AN_CHIPS] = {
 };
 
 /*
+ * Not known: placeholders. Which channels have a fan, and how many poles
+ * each one has, come from the firmware or the schematic: drop the channels
+ * without a fan and set the poles. The names are placeholders too.
+ */
+const struct fan fans[FANS] = {
+	{ "FAN_1", 1, 2 },
+	{ "FAN_2", 2, 2 },
+	{ "FAN_3", 3, 2 },
+	{ "FAN_4", 4, 2 },
+	{ "FAN_5", 5, 2 },
+};
+
+/*
  * The nets and channels are placeholders: replace them, and check the
  * channels, with the schematic (DUDAS.md 15).
  */
