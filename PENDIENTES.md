@@ -21,6 +21,7 @@ Estado al 2026-11-30.
 | `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
 | `device/emc2305` 0.1.1 | listo; `set_target_rpm` sin probar en hardware. La 0.1.1 informa 0 RPM en toda lectura con el byte alto en `0xFF` | hecha y aplicada; la corrección, una | el paso de solo lectura corrió con la 0.1.0 (ver abajo); **pendiente** repetirlo con la 0.1.1 y medir un ventilador girando |
 | `device/si5351` 0.1.0 | listo, para Si5351A/B/C en 10-MSOP y 20-QFN (nota AN619). Los `set_` y `reset_pll` sin probar en hardware: ningún paso de placa cambia un reloj | dos revisores, aplicada | **pendiente**: guía en `device/si5351/LEEME.md`, sección 7 |
+| `device/m24c64` 0.1.0 | listo; EEPROM, sin capa de registros (es memoria). `write_id` sin probar en hardware: ningún paso escribe la página de identificación | hecha y aplicada | **pendiente**: guía en `device/m24c64/LEEME.md`, sección 8 |
 
 ## Resultado en la placa (2026-11-29)
 

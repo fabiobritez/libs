@@ -18,6 +18,7 @@ Cómo leer la columna "Quién":
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
 | 7e | `emc2305`: un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Es una deducción y no hay paso de prueba: hace falta una placa que use el algoritmo de velocidad | Medir |
 | 7g | `si5351`: criterios de la librería donde el datasheet y la nota AN619 no definen o se contradicen. `init` no puede identificar el chip (no tiene registro de identificación): solo comprueba que algo contesta y terminó de inicializar. El reset de un PLL conserva los bits reservados del registro 177 en vez de escribir `0xAC` como el datasheet. La salida mínima se toma en 2,5 kHz (datasheet) y no en 8 kHz (nota). ¿Están bien? | Dueño / Medir |
+| 7h | `m24c64`: criterios de la librería. `init` no puede identificar el chip (no tiene identificación): hace una lectura de un byte sin mandar dirección y solo comprueba que algo contesta. Las lecturas van de a 256 bytes, por el timeout de ~1 s del adaptador. La espera del ciclo de escritura son consultas seguidas, con tope de 10 ms, con el bus tomado por página y libre entre páginas. No se ofrece bloquear la página de identificación (es irreversible) ni leer su estado de bloqueo. ¿Están bien? | Dueño |
 
 ## Datos de las placas que faltan
 
@@ -36,6 +37,7 @@ placa y con qué opciones.
 | 15 | ADS7953: qué mide cada canal, qué referencia y qué rango; si las lecturas del firmware reprograman el rango en cada trama; si usa GPIO, alarmas o modos automáticos | Firmware |
 | 16b | EMC2305: en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; rango, flancos, polaridad y tipo de salida que configura; si deja habilitado el watchdog; si lee los registros de estado (leerlos los borra para todos); a qué va `ALERT` | Firmware |
 | 16c | Si5351: bus y dirección; variante y encapsulado; frecuencia del cristal y de CLKIN; qué alimenta cada salida; si el firmware lo configura o lo deja como viene de fábrica | Firmware |
+| 16d | M24C64: qué placas lo tienen, bus y dirección; si es de dos bytes de dirección (si no, la librería no sirve y no se corre nada: la EEPROM de un módulo óptico suele ser de un byte); si es variante -D y si hay otro chip en `dirección + 8`; `WC`; qué guarda el firmware y qué zona queda libre | Firmware |
 
 ## Para medir en la placa
 

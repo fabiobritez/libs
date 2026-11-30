@@ -1,0 +1,4 @@
+# Levels of the device contract (test/contract.c) this library implements.
+# No register layer: an EEPROM is memory, not a register map. Its reads
+# and writes take an offset and a length (LEEME.md, section 1).
+bus i2c

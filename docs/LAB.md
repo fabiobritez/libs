@@ -74,6 +74,7 @@ Qué buscar para cada chip:
 | ADS7953 | En qué nodo `spidev` está; qué canales usa la placa; qué referencia y qué rango; si el firmware reprograma algo en cada lectura |
 | Si5351 | Bus y dirección (`0x60` o `0x61`); variante (A, B o C) y encapsulado: **si es 16-QFN no se corre nada**, tiene otro mapa de registros; frecuencia del cristal y, si la hay, de CLKIN; qué salidas usa la placa y qué alimenta cada una; si el firmware configura el chip o lo deja como viene de fábrica; a qué va `INTR` |
 | EMC2305 | Bus y dirección; en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; qué configura (rango, flancos, polaridad, tipo de salida); si deja habilitado el watchdog |
+| M24C64 | Bus y dirección (`0x50` a `0x57`); **cómo se sabe que es un M24C64 o una EEPROM de dos bytes de dirección** (lista de materiales o código de pedido, o el firmware la accede con dos bytes): si no se sabe, no se corre nada; si es la variante -D y si hay otro chip en `dirección + 8`; cómo está `WC`; qué guarda el firmware y dónde, si la escribe mientras corre, y una zona libre para el paso 3 (la elige la persona responsable) |
 
 En el informe va lo que se encontró (placa, bus, dirección, configuración),
 sin copiar código del firmware.
@@ -109,6 +110,7 @@ sin copiar código del firmware.
 | `device/ads7953` (ADS7953) | [`device/ads7953/LEEME.md`](../device/ads7953/LEEME.md), sección 7 | Sin correr |
 | `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Corrió el paso de solo lectura con la 0.1.0: un canal sin ventilador se informaba como 480,1 RPM. Corregido en la 0.1.1; repetir con los binarios nuevos |
 | `device/si5351` (Si5351A/B/C, 10-MSOP y 20-QFN) | [`device/si5351/LEEME.md`](../device/si5351/LEEME.md), sección 7 | Sin correr |
+| `device/m24c64` (EEPROM M24C64) | [`device/m24c64/LEEME.md`](../device/m24c64/LEEME.md), sección 8 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".
@@ -125,6 +127,9 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 | EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Medido sin ventilador: `0xFFF0` en los cinco canales de un chip (con un ventilador detenido, sin medir). Con la 0.1.0 el programa lo informaba como 480,1 RPM; desde la 0.1.1 informa 0. Falta saber por qué el canal que debería tener ventilador leyó lo mismo: anotar su `setting=`, su `mode=` y si el ventilador giraba a la vista |
 | LTC2975 | Si las lecturas de `0xB5` que el chip rechazó con la 0.1.0 dejaron una falla marcada | Primero, de la salida de `-p` que ya existe: el valor de `STATUS_WORD` de cada página y la línea de `MFR_LTC_RESERVED_2` (`0xBC`). Después, paso de solo lectura en cada LTC2975 donde se corrió `-p` con los binarios anteriores: anotar `STATUS_CML` y `MFR_PADS`, y decir si desde entonces hubo corte de alimentación o corrió el firmware (si lo hubo, el dato no sirve) |
 | Si5351 | Qué se lee en el registro 0 (bits reservados y revisión) y si las frecuencias calculadas son las reales | Paso 1 (solo lectura), pasando la frecuencia del cristal. Anotar el registro 0 y, por cada salida, la frecuencia que informa el programa junto a la que la placa espera en ese reloj |
+| M24C64 | Tiempo real del ciclo de escritura de una página (el datasheet solo da 5 ms máximo) y qué código da el NACK de las consultas durante el ciclo | Paso 3 (`-w`), con acuerdo y en la zona que elija la persona responsable: `page1_tw_us`, `page2_tw_us`, `page*_polls` y el volcado del tap. Si `WC` está alto, `write=refused` y el código en `result=` |
+| M24C64 | Cuánto tarda leer la memoria entera en cada adaptador | Paso 1: `full_read_us` |
+| M24C64 | Qué contesta en `dirección + 8` una pieza sin página de identificación | Paso 2 (`-i`), con acuerdo y solo si se sabe que no hay otro chip en esa dirección: `SUMMARY id` |
 
 ## Informe
 
