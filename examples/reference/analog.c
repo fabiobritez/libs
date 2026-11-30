@@ -13,20 +13,8 @@
 #include "i2c.h"
 #include "ad5593r.h"
 
+#include "board.h"
 #include "analog.h"
-
-/*
- * Board data. The net names are placeholders: replace them, and check
- * which chip is which, with the schematic.
- */
-const struct an_chip an_chips[AN_CHIPS] = {
-	{ "AD5593R_A", { "AN_A_IO0", "AN_A_IO1", "AN_A_IO2", "AN_A_IO3",
-			 "AN_A_IO4", "AN_A_IO5", "AN_A_IO6", "AN_A_IO7" } },
-	{ "AD5593R_B", { "AN_B_IO0", "AN_B_IO1", "AN_B_IO2", "AN_B_IO3",
-			 "AN_B_IO4", "AN_B_IO5", "AN_B_IO6", "AN_B_IO7" } },
-	{ "AD5593R_C", { "AN_C_IO0", "AN_C_IO1", "AN_C_IO2", "AN_C_IO3",
-			 "AN_C_IO4", "AN_C_IO5", "AN_C_IO6", "AN_C_IO7" } },
-};
 
 /* The registers that give each pin a function, and its name. */
 static const struct {
@@ -57,7 +45,7 @@ static int report(struct ad5593r *dev, const struct an_chip *c)
 	if (r)
 		return r;
 	printf("%s\n", c->name);
-	for (n = 0; n < AD5593R_CHANNELS; n++) {
+	for (n = 0; n < AN_CHANNELS; n++) {
 		printf("  %-10s I/O%u ", c->net[n], n);
 		any = 0;
 		for (k = 0; k < N_FUNCTIONS; k++)

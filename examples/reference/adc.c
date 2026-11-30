@@ -11,26 +11,8 @@
 #include "spi.h"
 #include "ads7953.h"
 
+#include "board.h"
 #include "adc.h"
-
-/*
- * Board data. The nets and channels are placeholders: replace them, and
- * check the channels, with the schematic.
- */
-const struct adc_input adc_inputs[ADC_INPUTS] = {
-	{ "ADC_IN0", 0 },
-	{ "ADC_IN1", 1 },
-	{ "ADC_IN2", 2 },
-	{ "ADC_IN3", 3 },
-};
-
-/*
- * Placeholders too. The chip does not report either: the reference comes
- * from the schematic (2 to 3 V on REFP), and the range from the firmware
- * (range 1 is the one at power-up, kept while nobody programs another).
- */
-const float adc_vref_v = 2.5f;
-const unsigned adc_range = 1;
 
 int adc_init(struct spi *bus, struct ads7953 *dev)
 {
@@ -54,7 +36,7 @@ int adc_report(struct ads7953 *dev)
 		/* -EBADMSG: the answer named another channel; no code. */
 		r = ads7953_read_code(dev, adc_inputs[i].channel, &code);
 		if (!r)
-			r = ads7953_code_to_volts(code, adc_vref_v, adc_range, &v);
+			r = ads7953_code_to_volts(code, ADC_VREF_V, ADC_RANGE, &v);
 		if (r) {
 			fprintf(stderr, "ADS7953 %s: %d\n", adc_inputs[i].net, r);
 			return r;

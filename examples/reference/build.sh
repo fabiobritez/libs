@@ -6,6 +6,9 @@
 #   docker/run.sh ./build.sh <target> device/ltc297x
 #   docker/run.sh ./build.sh <target> device/max31730
 #   docker/run.sh ./build.sh <target> device/tps6287
+#   docker/run.sh ./build.sh <target> device/sx1509b
+#   docker/run.sh ./build.sh <target> device/ad5593r
+#   docker/run.sh ./build.sh <target> device/ads7953
 #   docker/run.sh examples/reference/build.sh <x86_64|armv7>
 #
 # Output: out/<target>/examples/reference (not run here).
@@ -21,7 +24,8 @@ esac
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here=$root/examples/reference
 out=$root/out/$1
-libs="libltc297x.a libmax31730.a libtps6287.a libpmbus.a libi2c.a"
+libs="libltc297x.a libmax31730.a libtps6287.a libsx1509b.a libad5593r.a
+libads7953.a libpmbus.a libi2c.a libspi.a"
 for a in $libs; do
 	[ -f "$out/lib/$a" ] || {
 		echo "$out/lib/$a missing: run ./build.sh $1 device/<chip> first" >&2
@@ -30,12 +34,16 @@ for a in $libs; do
 done
 mkdir -p "$out/examples"
 
-# Link order: devices, pmbus, i2c, pthread; archives by path (ideas.md 7).
+# Link order: devices, then their transports (pmbus before i2c), pthread;
+# archives by path (ideas.md 7).
 $cc -std=c99 -pedantic -Wall -Wextra -Wconversion -Werror -O2 \
 	-I"$out/include" \
 	"$here/main.c" "$here/board.c" \
 	"$here/power.c" "$here/thermal.c" "$here/vcore.c" \
+	"$here/gpio.c" "$here/analog.c" "$here/adc.c" \
 	"$out/lib/libltc297x.a" "$out/lib/libmax31730.a" \
-	"$out/lib/libtps6287.a" "$out/lib/libpmbus.a" "$out/lib/libi2c.a" \
+	"$out/lib/libtps6287.a" "$out/lib/libsx1509b.a" \
+	"$out/lib/libad5593r.a" "$out/lib/libads7953.a" \
+	"$out/lib/libpmbus.a" "$out/lib/libi2c.a" "$out/lib/libspi.a" \
 	-lpthread -o "$out/examples/reference"
 echo "$out/examples/reference"

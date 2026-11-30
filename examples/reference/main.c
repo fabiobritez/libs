@@ -1,37 +1,93 @@
 /*
  * Example application for the reference board.
  *
- *   reference            only reads: identifies the chips and prints the
- *                        power telemetry, the temperatures and the core
- *                        supply setpoints. It writes nothing.
+ *   reference            reads: identifies the chips and prints the power
+ *                        telemetry, the temperatures, the core supply
+ *                        setpoints, the I/O expander lines and the ADC
+ *                        channels. It writes no configuration.
  *   reference configure  WRITES the firmware configuration first (LTC2975
  *                        limits and VOUT_COMMAND, TPS6287 VSET), then
  *                        reads as above.
+ *   reference analog     reads the three AD5593R, and nothing else.
+ *
+ * The read mode is not free of effects in two chips: reading the levels of
+ * an SX1509B clears its pending interrupts, also for the firmware, and
+ * reading a channel of the ADS7953 leaves that channel selected in the
+ * chip.
+ *
+ * The AD5593R are not read by default: the three answer at the same
+ * address, and only one may be selected (by its A0 pin, which the FPGA
+ * drives) while it is read. That selection is the application's, and it
+ * is not written yet (analog.c says where it goes): until it is, "analog"
+ * reads whichever chips answer together.
  *
  * It exists to show how the libraries are used and to check that they
  * link. Do not run "configure" on a board without the board owner's
  * agreement: it changes limits and voltages of regulators that are
  * running.
  *
- * Each bus is opened once, here, and its handle goes to every part on it.
+ * Each bus, and the SPI node, is opened once, here, and its handle goes to
+ * every part on it. A part that fails says so and the next one runs; the
+ * exit status is 1 if any failed.
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "i2c.h"
+#include "spi.h"
 
+#include "adc.h"
+#include "analog.h"
 #include "board.h"
+#include "gpio.h"
 #include "power.h"
 #include "thermal.h"
 #include "vcore.h"
 
-static int open_bus(const char *path, struct i2c **bus)
+static unsigned failed;
+
+static struct i2c *open_i2c(const char *path)
 {
-	int r = i2c_open(path, bus);
+	struct i2c *bus = NULL;
+	int r = i2c_open(path, &bus);
 
 	if (r)
 		fprintf(stderr, "%s: cannot open: %s\n", path, strerror(-r));
-	return r;
+	return r ? NULL : bus;
+}
+
+static struct spi *open_spi(const char *path)
+{
+	struct spi *node = NULL;
+	int r = spi_open(path, &node);
+
+	if (r)
+		fprintf(stderr, "%s: cannot open: %s\n", path, strerror(-r));
+	return r ? NULL : node;
+}
+
+/* The end of one part: r is 0, or the error that stopped it. */
+static void done(const char *part, int r)
+{
+	if (r) {
+		printf("-- %s: FAILED\n", part);
+		failed++;
+	}
+}
+
+/* The AD5593R, alone: see the comment at the top. */
+static int analog(void)
+{
+	struct i2c *bus = open_i2c(AN_I2C_PATH);
+	unsigned i;
+
+	for (i = 0; i < AN_CHIPS; i++) {
+		printf("-- %s\n", an_chips[i].name);
+		done(an_chips[i].name, !bus || analog_report(bus, i));
+	}
+	if (bus)
+		i2c_close(bus);
+	return failed ? 1 : 0;
 }
 
 int main(int argc, char **argv)
@@ -39,52 +95,56 @@ int main(int argc, char **argv)
 	struct ltc297x pm[PM_CHIPS];
 	struct max31730 th;
 	struct tps6287 vc[VC_RAILS];
-	struct i2c *i2c0 = NULL, *i2c1 = NULL;
+	struct sx1509b io[GPIO_CHIPS];
+	struct ads7953 adc;
+	struct i2c *i2c0, *i2c1;
+	struct spi *spi;
 	int configure = argc == 2 && strcmp(argv[1], "configure") == 0;
-	int r;
+	int an = argc == 2 && strcmp(argv[1], "analog") == 0;
 
-	if (argc > 2 || (argc == 2 && !configure)) {
-		fprintf(stderr, "usage: %s [configure]\n", argv[0]);
+	if (argc > 2 || (argc == 2 && !configure && !an)) {
+		fprintf(stderr, "usage: %s [configure | analog]\n", argv[0]);
 		return 2;
 	}
+	/* Lines in order with the errors on stderr, also through a pipe. */
+	setvbuf(stdout, NULL, _IOLBF, 0);
+	if (an) {
+		printf("analog: reads the AD5593R only, without selecting them\n");
+		return analog();
+	}
 	printf(configure ? "configure: WRITES the configuration, then reads\n"
-			 : "read only: writes nothing\n");
+			 : "read: writes no configuration\n");
 	memset(pm, 0, sizeof(pm));
 	memset(&th, 0, sizeof(th));
 	memset(vc, 0, sizeof(vc));
+	memset(io, 0, sizeof(io));
+	memset(&adc, 0, sizeof(adc));
 
-	r = open_bus(I2C0_PATH, &i2c0);
-	if (r)
-		return 1;
-	r = open_bus(I2C1_PATH, &i2c1);
-	if (r) {
+	i2c0 = open_i2c(I2C0_PATH);
+	i2c1 = open_i2c(I2C1_PATH);
+	spi = open_spi(ADC_SPI_PATH);
+
+	/* Each condition stops its part at the first error. */
+	printf("-- power\n");
+	done("power", !i2c0 || power_init(i2c0, pm) ||
+		      (configure && power_configure(pm)) || power_report(pm));
+	printf("-- temperatures\n");
+	done("temperatures", !i2c0 || thermal_init(i2c0, &th) ||
+			     thermal_report(&th));
+	printf("-- core supplies\n");
+	done("core supplies", !i2c1 || vcore_init(i2c1, vc) ||
+			      (configure && vcore_configure(vc)) ||
+			      vcore_report(vc));
+	printf("-- I/O expanders\n");
+	done("I/O expanders", !i2c1 || gpio_init(i2c1, io) || gpio_report(io));
+	printf("-- ADC\n");
+	done("ADC", !spi || adc_init(spi, &adc) || adc_report(&adc));
+
+	if (spi)
+		spi_close(spi);
+	if (i2c1)
+		i2c_close(i2c1);
+	if (i2c0)
 		i2c_close(i2c0);
-		return 1;
-	}
-
-	r = power_init(i2c0, pm);
-	if (!r)
-		r = thermal_init(i2c0, &th);
-	if (!r)
-		r = vcore_init(i2c1, vc);
-	if (!r && configure)
-		r = power_configure(pm);
-	if (!r && configure)
-		r = vcore_configure(vc);
-	if (!r) {
-		printf("-- power\n");
-		r = power_report(pm);
-	}
-	if (!r) {
-		printf("-- temperatures\n");
-		r = thermal_report(&th);
-	}
-	if (!r) {
-		printf("-- core supplies\n");
-		r = vcore_report(vc);
-	}
-
-	i2c_close(i2c1);
-	i2c_close(i2c0);
-	return r ? 1 : 0;
+	return failed ? 1 : 0;
 }

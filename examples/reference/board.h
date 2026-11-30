@@ -14,8 +14,20 @@
  * The buses. The application opens each one once (i2c_open gives -EBUSY
  * the second time) and passes the handle to every part that uses it.
  */
-#define I2C0_PATH "/dev/i2c-0"	/* the three LTC2975 and the MAX31730 */
-#define I2C1_PATH "/dev/i2c-1"	/* the three TPS6287 */
+#define I2C0_PATH "/dev/i2c-0"	/* LTC2975 x3, MAX31730 */
+#define I2C1_PATH "/dev/i2c-1"	/* TPS6287 x3, SX1509B x2 */
+
+/*
+ * The bus of the three AD5593R is not known (DUDAS.md 14): this one is a
+ * placeholder. Only the "analog" mode of main.c opens it, alone.
+ */
+#define AN_I2C_PATH "/dev/i2c-1"
+
+/*
+ * The spidev node of the ADS7953 (one chip select). The device tree of
+ * each board sets it; the library never assumes one.
+ */
+#define ADC_SPI_PATH "/dev/spidev2.0"
 
 /* Power managers: three LTC2975 on I2C0_PATH. */
 #define PM_CHIPS 3
@@ -92,5 +104,70 @@ struct vc_rail {
 };
 
 extern const struct vc_rail vc_rails[VC_RAILS];
+
+/* I/O expanders: two SX1509B on I2C1_PATH. */
+#define GPIO_CHIPS 2
+
+struct gpio_chip {
+	const char *name;
+	unsigned addr;		/* 7-bit I2C address */
+};
+
+extern const struct gpio_chip gpio_chips[GPIO_CHIPS];
+
+/* What one line of an SX1509B carries. */
+struct gpio_line {
+	const char *net;
+	unsigned chip;		/* index in gpio_chips */
+	unsigned line;		/* 0 to 15: IO0 to IO15 */
+};
+
+#define GPIO_LINES 32	/* 16 per chip */
+
+extern const struct gpio_line gpio_lines[GPIO_LINES];
+
+/*
+ * Analog I/O: three AD5593R on AN_I2C_PATH, all at AN_ADDR, told apart by
+ * their A0 pins, which the FPGA drives (ideas.md section 5): the selected
+ * one answers at AN_ADDR, the other two together at the other address.
+ */
+#define AN_CHIPS 3
+#define AN_ADDR 0x10		/* the selected chip */
+#define AN_CHANNELS 8		/* I/O0 to I/O7 */
+
+/*
+ * The voltage on the VREF pin of every AD5593R: 2.5 V with the internal
+ * reference, or the external one's. Not known (DUDAS.md 14): a
+ * placeholder.
+ */
+#define AN_VREF_V 2.5f
+
+/* One chip and the net on each of its pins I/O0 to I/O7. */
+struct an_chip {
+	const char *name;
+	const char *net[AN_CHANNELS];
+};
+
+extern const struct an_chip an_chips[AN_CHIPS];
+
+/* Analog inputs: one ADS7953 on ADC_SPI_PATH. */
+struct adc_input {
+	const char *net;	/* the net at the pin */
+	unsigned channel;	/* 0 to 15 */
+};
+
+#define ADC_INPUTS 4
+
+extern const struct adc_input adc_inputs[ADC_INPUTS];
+
+/*
+ * The voltage at REFP, and the input range: 1 (0 to vref) or 2. The chip
+ * reports neither; both are placeholders (DUDAS.md 15). The reference
+ * comes from the schematic (2 to 3 V on REFP), the range from the
+ * firmware (range 1 is the one at power-up, kept while nobody programs
+ * another).
+ */
+#define ADC_VREF_V 2.5f
+#define ADC_RANGE 1u
 
 #endif

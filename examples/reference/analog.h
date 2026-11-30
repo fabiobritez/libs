@@ -1,39 +1,11 @@
 /*
  * Reference board analog I/O: the AD5593R part of the example
  * application.
- *
- * The board has three AD5593R on one bus, at the same address, told apart
- * by their A0 pins, which the FPGA drives (ideas.md section 5). The one
- * selected answers at AN_ADDR; the other two answer together at the other
- * address, which nothing here touches.
- *
- * Board data (to move to board.h and board.c): which bus, how each channel
- * is configured and which reference the chips use are not known
- * (DUDAS.md 14). The net names are placeholders: replace them with the
- * ones of the schematic.
  */
 #ifndef REFERENCE_ANALOG_H
 #define REFERENCE_ANALOG_H
 
 #include "ad5593r.h"
-
-#define AN_CHIPS 3
-#define AN_ADDR 0x10		/* the selected chip */
-
-/*
- * The voltage on the VREF pin of every AD5593R: 2.5 V with the internal
- * reference, or the external one's. Not known: check it with the
- * schematic.
- */
-#define AN_VREF_V 2.5f
-
-/* One chip and the net on each of its pins I/O0 to I/O7. */
-struct an_chip {
-	const char *name;
-	const char *net[AD5593R_CHANNELS];
-};
-
-extern const struct an_chip an_chips[AN_CHIPS];
 
 /*
  * Reads chip (an index in an_chips): identifies it, prints the
