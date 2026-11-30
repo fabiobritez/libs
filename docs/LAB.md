@@ -69,8 +69,9 @@ Qué buscar para cada chip:
 | MAX31730 | Bus y dirección; cuáles de los tres canales remotos tienen diodo conectado |
 | TPS6287 | Si la placa lo tiene; bus y direcciones; tensión nominal de cada uno |
 | SX1509B | Bus y direcciones; de cada una de las 16 líneas, si es entrada o salida y qué maneja |
-| AD5593R | Bus; cuántos hay y cómo se selecciona cada uno (qué maneja el pin de dirección y en qué estado tiene que estar); qué dirección responde; cómo configura el firmware cada canal; qué referencia usa y de cuánto |
+| AD5593R | Bus y dirección (`0x10` o `0x11`, según el pin `A0`); la función de cada uno de los ocho pines y qué tiene conectado; qué referencia usa y de cuánto; cómo lee el firmware las entradas analógicas. Si hay varios en un bus que comparten dirección, cómo deja el firmware uno solo respondiendo |
 | ADS7953 | En qué nodo `spidev` está; qué canales usa la placa; qué referencia y qué rango; si el firmware reprograma algo en cada lectura |
+| EMC2305 | Bus y dirección; en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; qué configura (rango, flancos, polaridad, tipo de salida); si deja habilitado el watchdog |
 
 En el informe va lo que se encontró (placa, bus, dirección, configuración),
 sin copiar código del firmware.
@@ -104,6 +105,7 @@ sin copiar código del firmware.
 | `device/sx1509b` (SX1509B) | [`device/sx1509b/LEEME.md`](../device/sx1509b/LEEME.md), sección 7 | Sin correr |
 | `device/ad5593r` (AD5593R) | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8 | Sin correr |
 | `device/ads7953` (ADS7953) | [`device/ads7953/LEEME.md`](../device/ads7953/LEEME.md), sección 7 | Sin correr |
+| `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".

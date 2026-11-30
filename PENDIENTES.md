@@ -1,6 +1,6 @@
 # Pendientes
 
-Estado al 2026-11-29.
+Estado al 2026-11-30.
 
 ## Estado
 
@@ -16,9 +16,10 @@ Estado al 2026-11-29.
 | `device/tps6287` 0.1.0 | listo, para la variante LA0 (las demás no se probaron) | hecha y aplicada | **pendiente**: guía en `device/tps6287/LEEME.md`, sección 8 |
 | `bus/spi` 0.2.0 | agrega `spi_xfer16` (palabras de 16 bits) | hecha y aplicada | **pendiente** |
 | `device/sx1509b` 0.1.0 | listo; `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/sx1509b/LEEME.md`, sección 7 |
-| `device/ad5593r` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
+| `device/ad5593r` 0.2.0 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
 | `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
-| EMC2305, Si5351 | esperando los datasheets | | |
+| `device/emc2305` 0.1.0 | listo; `set_target_rpm` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/emc2305/LEEME.md`, sección 7 |
+| Si5351 | sin empezar: el datasheet no trae el mapa de registros, remite a las notas AN619 y AN1234 | | |
 
 ## Resultado en la placa (2026-11-29)
 
@@ -106,8 +107,9 @@ La guía completa, con el orden y los comandos, está en
   con `TODO`).
 - Confirmar con el equipo de firmware la salida de
   `arm-linux-gnueabihf-gcc -v` y sus flags de compilación.
-- Faltan los datasheets de EMC2305 y Si5351 en el repositorio de datasheets
-  (para `i2c_check` se consultaron los del fabricante).
+- Si5351: falta la nota de aplicación con el mapa de registros (AN619 para
+  10-MSOP y 20-QFN, AN1234 para 16-QFN) y saber qué encapsulado tiene el
+  chip de la placa.
 - Lenguaje de `board_debug` (C o Go): se decide con una prueba de concepto de
   cada uno.
 - El link con el GCC 10.5 de crosstool-ng y la prueba con cgo no se hicieron.
