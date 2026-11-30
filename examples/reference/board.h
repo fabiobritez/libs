@@ -15,7 +15,7 @@
  * The buses. The application opens each one once (i2c_open gives -EBUSY
  * the second time) and passes the handle to every part that uses it.
  */
-#define I2C0_PATH "/dev/i2c-0"	/* LTC2975 x3, MAX31730 */
+#define I2C0_PATH "/dev/i2c-0"	/* LTC2975 x3, MAX31730, M24C64 */
 #define I2C1_PATH "/dev/i2c-1"	/* TPS6287 x3, SX1509B x2, EMC2305 */
 
 /*
@@ -207,5 +207,38 @@ extern const struct adc_input adc_inputs[ADC_INPUTS];
  */
 #define ADC_VREF_V 2.5f
 #define ADC_RANGE 1u
+
+/*
+ * EEPROM: one M24C64 on I2C0_PATH, E2 E1 E0 low. The library sends two
+ * address bytes: the address must hold an M24C64, not an EEPROM of one
+ * address byte. The block read is a placeholder: what the EEPROM holds,
+ * and where, is the application's.
+ */
+#define EE_ADDR 0x50
+#define EE_READ_OFFSET 0x0000u
+#define EE_READ_LEN 32u
+
+/*
+ * DAC: one AD5710R on its own spidev node, at device address DAC_ADDRESS
+ * (pins A1:A0, 0 to 3). Node and address are placeholders.
+ */
+#define DAC_SPI_PATH "/dev/spidev2.1"
+#define DAC_ADDRESS 0u
+
+/*
+ * The voltage on the VREF pin: 2.5 V with the internal reference, the
+ * external one's otherwise. The chip cannot report it. A placeholder.
+ */
+#define DAC_VREF_V 2.5f
+
+/* One output of the AD5710R: the net it drives, and its OUTn. */
+struct dac_output {
+	const char *net;
+	unsigned channel;	/* 0 to 7: OUT0 to OUT7 */
+};
+
+#define DAC_OUTPUTS 4
+
+extern const struct dac_output dac_outputs[DAC_OUTPUTS];
 
 #endif

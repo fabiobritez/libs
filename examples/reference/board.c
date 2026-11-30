@@ -173,3 +173,14 @@ const struct adc_input adc_inputs[ADC_INPUTS] = {
 	{ "ADC_IN2", 2 },
 	{ "ADC_IN3", 3 },
 };
+
+/*
+ * The nets and channels are placeholders: replace them, and check the
+ * channels, with the schematic. Drop the outputs that go nowhere.
+ */
+const struct dac_output dac_outputs[DAC_OUTPUTS] = {
+	{ "DAC_OUT0", 0 },
+	{ "DAC_OUT1", 1 },
+	{ "DAC_OUT2", 2 },
+	{ "DAC_OUT3", 3 },
+};

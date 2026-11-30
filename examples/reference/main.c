@@ -4,12 +4,13 @@
  *   reference            reads: identifies the chips and prints the power
  *                        telemetry, the temperatures, the core supply
  *                        setpoints, the I/O expander lines, the fans, the
- *                        ADC channels and the clock outputs. It writes no
+ *                        ADC channels, the clock outputs, a block of the
+ *                        EEPROM and the DAC outputs. It writes no
  *                        configuration.
  *   reference configure  WRITES the reference configuration first (LTC2975
  *                        limits and VOUT_COMMAND, TPS6287 VSET), then
- *                        reads as above. It writes nothing to the fans nor
- *                        to the clock generator.
+ *                        reads as above. It writes nothing to the fans,
+ *                        the clock generator, the EEPROM nor the DAC.
  *   reference analog     reads the three AD5593R, and nothing else.
  *
  * The read mode is not free of effects in two chips: reading the levels of
@@ -28,7 +29,7 @@
  * agreement: it changes limits and voltages of regulators that are
  * running.
  *
- * Each bus, and the SPI node, is opened once, here, and its handle goes to
+ * Each bus, and each SPI node, is opened once, here, and its handle goes to
  * every part on it. A part that fails says so and the next one runs; the
  * exit status is 1 if any failed.
  */
@@ -42,6 +43,8 @@
 #include "analog.h"
 #include "board.h"
 #include "clocks.h"
+#include "dac.h"
+#include "eeprom.h"
 #include "fans.h"
 #include "gpio.h"
 #include "power.h"
@@ -103,8 +106,10 @@ int main(int argc, char **argv)
 	struct emc2305 fan;
 	struct si5351 clk;
 	struct ads7953 adc;
+	struct m24c64 ee;
+	struct ad5710r dac;
 	struct i2c *i2c0, *i2c1, *i2c2;
-	struct spi *spi;
+	struct spi *spi, *spi_dac;
 	int configure = argc == 2 && strcmp(argv[1], "configure") == 0;
 	int an = argc == 2 && strcmp(argv[1], "analog") == 0;
 
@@ -127,11 +132,14 @@ int main(int argc, char **argv)
 	memset(&fan, 0, sizeof(fan));
 	memset(&clk, 0, sizeof(clk));
 	memset(&adc, 0, sizeof(adc));
+	memset(&ee, 0, sizeof(ee));
+	memset(&dac, 0, sizeof(dac));
 
 	i2c0 = open_i2c(I2C0_PATH);
 	i2c1 = open_i2c(I2C1_PATH);
 	i2c2 = open_i2c(CLK_I2C_PATH);
 	spi = open_spi(ADC_SPI_PATH);
+	spi_dac = open_spi(DAC_SPI_PATH);
 
 	/* Each condition stops its part at the first error. */
 	printf("-- power\n");
@@ -153,6 +161,13 @@ int main(int argc, char **argv)
 	printf("-- clocks\n");
 	done("clocks", !i2c2 || clocks_init(i2c2, &clk) ||
 		       clocks_report(&clk));
+	printf("-- EEPROM\n");
+	done("EEPROM", !i2c0 || eeprom_init(i2c0, &ee) || eeprom_report(&ee));
+	printf("-- DAC\n");
+	done("DAC", !spi_dac || dac_init(spi_dac, &dac) || dac_report(&dac));
+
+	if (spi_dac)
+		spi_close(spi_dac);
 
 	if (spi)
 		spi_close(spi);
