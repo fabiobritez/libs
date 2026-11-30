@@ -214,13 +214,14 @@ La placa es el único lugar donde se prueban los buses y los chips. Para cada li
 ## 9. Forma de trabajar
 
 - Antes de codificar un chip, escribe la tabla de registros desde el datasheet.
-- Antes de escribir la capa funcional de un chip, escribe el fragmento de `examples/reference/` que lo usa. Las funciones de la capa funcional son las que ese fragmento necesita para reproducir lo que el firmware hace hoy (sección 6).
+- La capa funcional de un chip sale de su datasheet: ofrece lo que el chip hace, en unidades físicas, no lo que usa una placa ni lo que hace hoy el firmware. Todo el chip queda alcanzable por la capa de registros; la capa funcional se amplía cuando una aplicación lo pide.
+- Antes de dar por terminada la capa funcional, escribe el fragmento de `examples/reference/` que la usa. El ejemplo muestra el uso con valores de referencia; no define qué funciones hay.
 - Mantén tres documentos:
   - `docs/DESIGN.md`: especificación y razones;
   - `PENDIENTES.md`: estado y próximo paso;
   - `CHANGELOG.md` de cada librería.
 - Pregunta al usuario antes de cambiar una decisión de la sección 3.
-- Pregunta también cuando el datasheet y estos datos no coinciden. Ejemplos: la dirección del LTC2975 C, y los límites del firmware, que son mucho más anchos que lo habitual.
+- Los datos de la sección 6 son de referencia, de ninguna placa en particular. Cuando uno queda fuera de lo que especifica el datasheet, se anota junto al valor en el ejemplo; no es una pregunta para el usuario.
 - Referencias útiles:
   - kernel de Linux: `Documentation/i2c/dev-interface`, `i2c/fault-codes`, `drivers/hwmon/pmbus/pmbus_core.c`, `ltc2978.c`;
   - especificaciones: PMBus 1.3 partes I y II, SMBus 3.x, NXP UM10204;
