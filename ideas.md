@@ -40,7 +40,7 @@ Estas librerías reemplazan a las que hoy tiene el firmware en su repositorio. E
 
 Librerías estáticas en C99, versionadas una por una con SemVer:
 
-- **Transportes (`bus/`)**: `i2c`, `pmbus` (sobre `i2c`), `spi`, `mmio`.
+- **Transportes (`bus/`)**: `i2c`, `pmbus` (sobre `i2c`), `spi`, `mmio`, `uart`.
 - **Dispositivos (`device/`)**: una librería por chip o por familia compatible.
 - **Ejemplo (`examples/reference/`)**: una aplicación de ejemplo, solo para la placa de interés. No es una librería: va separada, no se versiona como API ni entra en los paquetes. Contiene la descripción de la placa y el uso de cada dispositivo.
 
@@ -79,6 +79,7 @@ API:
   - los punteros a `tx` y `rx` valen solo durante la llamada: el que quiera guardarlos, los copia;
   - hay un solo tap por bus, y pasar `NULL` lo saca.
 - `spi` tiene un tap con las mismas reglas, llamado después de cada transferencia. No tiene corte: en SPI el chip no contesta ACK ni hace esperar, así que no hay timeouts que contar. `mmio` no tiene tap ni corte hasta que la herramienta de bring-up lo pida.
+- `uart` es un flujo de bytes sobre una tty (`termios`), sin protocolo: abre en modo crudo, 8N1, sin control de flujo, a una velocidad estándar, y la relee (`-EOPNOTSUPP` si el driver no la guardó). Escribir entrega todo al kernel; `uart_drain` espera aparte. Leer tiene un tiempo total, y vencerlo no es error: devuelve los bytes que llegaron. Tiene tap; no tiene corte. Criterios de la primera versión, a confirmar (`DUDAS.md`, 7i).
 
 `pmbus`:
 

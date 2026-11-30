@@ -21,8 +21,8 @@ resultados.
    parar.** No se reintenta con otras opciones, no se "arregla" nada, no se
    modifica el código ni la guía para que la prueba pase. Se guarda la salida
    y se informa.
-5. **No se inventan direcciones.** Bus, dirección I2C, nodo SPI y dirección
-   de la FPGA salen de la guía o de la persona responsable, nunca de una
+5. **No se inventan direcciones.** Bus, dirección I2C, nodo SPI, nodo tty y
+   dirección de la FPGA salen de la guía o de la persona responsable, nunca de una
    suposición. Leer una dirección de la FPGA sin componente puede colgar la
    placa.
 6. **Este repositorio es público.** No se sube nada desde el lab: ni salidas
@@ -75,6 +75,7 @@ Qué buscar para cada chip:
 | Si5351 | Bus y dirección (`0x60` o `0x61`); variante (A, B o C) y encapsulado: **si es 16-QFN no se corre nada**, tiene otro mapa de registros; frecuencia del cristal y, si la hay, de CLKIN; qué salidas usa la placa y qué alimenta cada una; si el firmware configura el chip o lo deja como viene de fábrica; a qué va `INTR` |
 | EMC2305 | Bus y dirección; en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; qué configura (rango, flancos, polaridad, tipo de salida); si deja habilitado el watchdog |
 | M24C64 | Bus y dirección (`0x50` a `0x57`); **cómo se sabe que es un M24C64 o una EEPROM de dos bytes de dirección** (lista de materiales o código de pedido, o el firmware la accede con dos bytes): si no se sabe, no se corre nada; si es la variante -D y si hay otro chip en `dirección + 8`; cómo está `WC`; qué guarda el firmware y dónde, si la escribe mientras corre, y una zona libre para el paso 3 (la elige la persona responsable) |
+| UART (`/dev/ttyALn`) | Qué nodo `ttyAL` usa cada placa y para qué; qué hay conectado del otro lado, a qué velocidad y formato; si RTS va conectado a algo; si el nodo es consola o tiene un `getty`; si se puede poner un puente TX–RX para `-l` |
 
 En el informe va lo que se encontró (placa, bus, dirección, configuración),
 sin copiar código del firmware.
@@ -102,6 +103,7 @@ sin copiar código del firmware.
 | Pieza | Guía | Estado |
 |---|---|---|
 | Transportes (`i2c`, `spi`, `mmio`, `pmbus`) | [`PRUEBA_EN_PLACA.md`](PRUEBA_EN_PLACA.md) | Corrida una vez; ver [`PENDIENTES.md`](../PENDIENTES.md) |
+| `bus/uart` (UART de la FPGA, driver `altera_uart`, `/dev/ttyALn`) | [`bus/uart/LEEME.md`](../bus/uart/LEEME.md), «Prueba en la placa». **Todos los pasos son con acuerdo**, también el que no lleva opciones (no transmite, pero mueve RTS y cambia la configuración del puerto) | Sin correr |
 | `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | El paso `-p` dio 4 `FAIL` con la 0.1.0 (el chip no acepta leer `0xB5`) y pasó con la 0.1.1 |
 | `device/max31730` (MAX31730) | [`device/max31730/LEEME.md`](../device/max31730/LEEME.md), sección 7 | Sin correr |
 | `device/tps6287` (TPS6287B, variante LA0) | [`device/tps6287/LEEME.md`](../device/tps6287/LEEME.md), sección 8 | Sin correr |
@@ -130,6 +132,7 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 | M24C64 | Tiempo real del ciclo de escritura de una página (el datasheet solo da 5 ms máximo) y qué código da el NACK de las consultas durante el ciclo | Paso 3 (`-w`), con acuerdo y en la zona que elija la persona responsable: `page1_tw_us`, `page2_tw_us`, `page*_polls` y el volcado del tap. Si `WC` está alto, `write=refused` y el código en `result=` |
 | M24C64 | Cuánto tarda leer la memoria entera en cada adaptador | Paso 1: `full_read_us` |
 | M24C64 | Qué contesta en `dirección + 8` una pieza sin página de identificación | Paso 2 (`-i`), con acuerdo y solo si se sabe que no hay otro chip en esa dirección: `SUMMARY id` |
+| UART (`altera_uart`) | Si la velocidad se puede cambiar o está fija en el IP; desde qué velocidad y tamaño de ráfaga se pierden bytes; latencia de un byte ida y vuelta | Pasos 4 y 5 de `bus/uart/LEEME.md` (con acuerdo): líneas `SUMMARY tx`, `SUMMARY loop` (`bad`, `overrun`, `frame`) y `SUMMARY latency`. Los errores de recepción no aparecen en `dmesg` |
 
 ## Informe
 

@@ -16,6 +16,7 @@ Estado al 2026-11-30.
 | `device/tps6287` 0.1.0 | listo, para la variante LA0 (las demás no se probaron) | hecha y aplicada | **pendiente**: guía en `device/tps6287/LEEME.md`, sección 8 |
 | `bus/spi` 0.2.0 | agrega `spi_xfer16` (palabras de 16 bits) | hecha y aplicada | **pendiente** |
 | `bus/spi` 0.3.0 | agrega `spi_set_tap` (un tap como el de `i2c`) | hecha y aplicada | **pendiente**: `spi_check`, sin opciones y con `-x` |
+| `bus/uart` 0.1.0 | listo; flujo de bytes sobre una tty (`altera_uart`, `/dev/ttyALn`). Las pruebas de PC usan un pseudoterminal del kernel | hecha y aplicada (contrastada con el fuente del driver de Linux 4.1) | **pendiente**: `uart_check` sin opciones (con acuerdo); después `-t` y `-l` (con acuerdo). Guía en `bus/uart/LEEME.md` |
 | `device/sx1509b` 0.1.0 | listo; `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/sx1509b/LEEME.md`, sección 7 |
 | `device/ad5593r` 0.2.1 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware. La 0.2.1 escribe el bit de drenador abierto antes de hacer salida al pin: el paso `-g` midió que el chip lo guarda (`bit_kept=yes`) | hecha y aplicada; el cambio de orden, una | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
 | `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |

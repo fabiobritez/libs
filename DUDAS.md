@@ -19,6 +19,7 @@ Cómo leer la columna "Quién":
 | 7e | `emc2305`: un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Es una deducción y no hay paso de prueba: hace falta una placa que use el algoritmo de velocidad | Medir |
 | 7g | `si5351`: criterios de la librería donde el datasheet y la nota AN619 no definen o se contradicen. `init` no puede identificar el chip (no tiene registro de identificación): solo comprueba que algo contesta y terminó de inicializar. El reset de un PLL conserva los bits reservados del registro 177 en vez de escribir `0xAC` como el datasheet. La salida mínima se toma en 2,5 kHz (datasheet) y no en 8 kHz (nota). ¿Están bien? | Dueño / Medir |
 | 7h | `m24c64`: criterios de la librería. `init` no puede identificar el chip (no tiene identificación): hace una lectura de un byte sin mandar dirección y solo comprueba que algo contesta. Las lecturas van de a 256 bytes, por el timeout de ~1 s del adaptador. La espera del ciclo de escritura son consultas seguidas, con tope de 10 ms, con el bus tomado por página y libre entre páginas. No se ofrece bloquear la página de identificación (es irreversible) ni leer su estado de bloqueo. ¿Están bien? | Dueño |
+| 7i | `uart`: criterios de la primera versión. Un flujo de bytes sin protocolo: abre en crudo, 8N1, sin control de flujo. Vencer el tiempo de una lectura no es error (devuelve los bytes que llegaron). `uart_write` entrega todo al kernel y no espera el último bit; `uart_drain` es aparte. Una lectura retiene el handle mientras espera. Las pruebas de PC usan un pseudoterminal del kernel (no es un modelo de un chip). En la guía, todos los pasos son con acuerdo. ¿Están bien? | Dueño |
 
 ## Datos de las placas que faltan
 
@@ -38,6 +39,7 @@ placa y con qué opciones.
 | 16b | EMC2305: en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; rango, flancos, polaridad y tipo de salida que configura; si deja habilitado el watchdog; si lee los registros de estado (leerlos los borra para todos); a qué va `ALERT` | Firmware |
 | 16c | Si5351: bus y dirección; variante y encapsulado; frecuencia del cristal y de CLKIN; qué alimenta cada salida; si el firmware lo configura o lo deja como viene de fábrica | Firmware |
 | 16d | M24C64: qué placas lo tienen, bus y dirección; si es de dos bytes de dirección (si no, la librería no sirve y no se corre nada: la EEPROM de un módulo óptico suele ser de un byte); si es variante -D y si hay otro chip en `dirección + 8`; `WC`; qué guarda el firmware y qué zona queda libre | Firmware |
+| 16e | UART: qué nodo `ttyAL` usa cada placa, qué hay del otro lado, a qué velocidad y formato; si es consola o tiene `getty`; si RTS va conectado a algo. El IP de la FPGA: ¿velocidad fija o divisor programable?, ¿con qué formato se sintetizó? El driver no lo informa | Firmware / Dueño |
 
 ## Para medir en la placa
 
@@ -53,6 +55,7 @@ placa y con qué opciones.
 | 23 | AD5593R: si un pin con el bit de drenador abierto ya escrito arranca en drenador abierto al pasar a salida (hace falta osciloscopio; que el chip guarda el bit ya está medido); qué hace un pin cuando ninguna función lo reclama; si cambiar el modo de carga del DAC copia valores pendientes; si releer un DAC funciona después de una lectura del ADC (el paso de ADC del programa de prueba ya lo informa); si configurar un pin cambia la función de otro que tiene dos | Medir |
 | 24 | EMC2305: las RPM que da la librería contra la velocidad real de un ventilador girando (el datasheet se contradice sobre si la cuenta es de una vuelta o de media). Sin medir todavía: en la corrida del 2026-11-30 ningún canal mostró un ventilador girando. Por qué el canal que debería tener ventilador leyó igual que los vacíos | Medir |
 | 25 | Si5351: qué se lee en el registro 0; si las frecuencias calculadas coinciden con las reales; los `set_` y el reset de PLL, que no se prueban en ninguna placa donde el chip alimente algo | Medir |
+| 26 | UART: si la velocidad se puede cambiar; desde qué velocidad y ráfaga se pierden bytes (el puerto no tiene FIFO); si `uart_drain` deja bytes saliendo, como indica el fuente del driver | Medir |
 
 ## Riesgos conocidos, sin acción pendiente
 
@@ -67,6 +70,12 @@ placa y con qué opciones.
 - **Si5351 y los relojes de la placa.** Cambiar una frecuencia, resetear un
   PLL o deshabilitar una salida puede dejar sin reloj a lo que ese chip
   alimenta. El programa de prueba no hace ninguna de las tres cosas.
+- **UART: abrir el nodo ya cambia algo.** El driver sube RTS al abrir y lo
+  baja al cerrar, y la primera apertura reescribe el divisor de velocidad.
+  Por eso toda prueba de `uart` es con acuerdo.
+- **Una EEPROM de un byte de dirección no es un M24C64.** Contra ella, una
+  lectura de `m24c64` manda un byte que el chip puede tomar como dato. La
+  guía pide confirmar el tipo de EEPROM antes de correr nada.
 - **`i2c_check` hace una lectura suelta en `0x45`**, que es una dirección
   posible de un TPS6287: si hubiera uno ahí podría borrarle el estado.
 - **Un `set_` no consulta el estado del chip.** Cambiar la tensión o los

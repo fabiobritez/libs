@@ -8,7 +8,7 @@ El detalle de cada librería está en su propio `LEEME.md`.
 ## Estructura del repositorio
 
 ```
-bus/<lib>/            transportes: i2c, pmbus, spi, mmio
+bus/<lib>/            transportes: i2c, pmbus, spi, mmio, uart
 device/<lib>/         dispositivos: uno por chip o familia
 examples/reference/   aplicación de ejemplo, fuera de los paquetes
 test/toolchain/       chequeo del toolchain en la placa
@@ -61,12 +61,13 @@ docker/run.sh ./build.sh <target> <lib>
 
 ## Forma de una API de transporte
 
-Los tres transportes que hablan con el kernel (`i2c`, `spi`, `mmio`) se usan
-igual:
+Los transportes que hablan con el kernel (`i2c`, `spi`, `mmio`, `uart`) se
+usan igual:
 
 - se abren por la ruta del dispositivo: `i2c_open("/dev/i2c-0", &bus)`,
   `spi_open("/dev/spidev2.0", &spi)`,
-  `mmio_open("/dev/mem", 0xFF200000, 0x200000, &regs)`;
+  `mmio_open("/dev/mem", 0xFF200000, 0x200000, &regs)`,
+  `uart_open("/dev/ttyAL0", 115200, &uart)`;
 - el handle es opaco y sale por el último parámetro;
 - toda función devuelve `0` o `-errno`, y en error no cambia sus salidas;
 - cada handle tiene un mutex recursivo, con `<lib>_lock` y `<lib>_unlock`

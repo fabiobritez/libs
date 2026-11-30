@@ -664,6 +664,10 @@ las comprobaciones de `threads`, y los valores de cada página.
 
 ## 6. Las pruebas que quedan afuera
 
+**`uart`** no está en esta guía: su prueba tiene guía propia en
+[`bus/uart/LEEME.md`](../bus/uart/LEEME.md), «Prueba en la placa», y todos
+sus pasos son con acuerdo.
+
 No se corren en la corrida normal. Cada una escribe algo o puede colgar la
 placa: se corre solo con acuerdo del responsable, sabiendo qué hay conectado.
 Lo que hay que saber de cada una:
