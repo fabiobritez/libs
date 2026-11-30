@@ -21,6 +21,7 @@ Compilados con el GCC 4.8.3 Linaro 2014.04 de la imagen de `docker/` (glibc
 | `ad5593r_check`, `ad5593r_check_static` | Prueba de `device/ad5593r` (guía en `device/ad5593r/LEEME.md`, sección 8) |
 | `ads7953_check`, `ads7953_check_static` | Prueba de `device/ads7953` (guía en `device/ads7953/LEEME.md`, sección 7) |
 | `emc2305_check`, `emc2305_check_static` | Prueba de `device/emc2305` (guía en `device/emc2305/LEEME.md`, sección 7) |
+| `si5351_check`, `si5351_check_static` | Prueba de `device/si5351` (guía en `device/si5351/LEEME.md`, sección 7) |
 | `MD5SUMS`, `SHA256SUMS` | Sumas de todos los binarios. En la placa se usa `MD5SUMS` |
 | `VERSION` | Commit del que se compilaron |
 
@@ -39,7 +40,7 @@ no, la versión sale con `-dirty`):
 
 ```bash
 for l in bus/i2c bus/spi bus/mmio bus/pmbus device/ltc297x device/max31730 device/tps6287 \
-         device/sx1509b device/ad5593r device/ads7953 device/emc2305; do docker/run.sh ./build.sh armv7 $l; done
+         device/sx1509b device/ad5593r device/ads7953 device/emc2305 device/si5351; do docker/run.sh ./build.sh armv7 $l; done
 docker/run.sh test/toolchain/build.sh
 
 cp out/armv7/bin/*_check out/armv7/bin/*_check_static \

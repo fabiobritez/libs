@@ -20,7 +20,7 @@ Estado al 2026-11-30.
 | `device/ad5593r` 0.2.0 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware. El programa de prueba suma el paso `-g`, que mide si el chip guarda el bit de drenador abierto | hecha y aplicada | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
 | `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
 | `device/emc2305` 0.1.0 | listo; `set_target_rpm` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/emc2305/LEEME.md`, sección 7 |
-| Si5351 | sin empezar: el datasheet no trae el mapa de registros. El chip es un Si5351A preprogramado en 20-QFN: hace falta la nota AN619 | | |
+| `device/si5351` 0.1.0 | listo, para Si5351A/B/C en 10-MSOP y 20-QFN (nota AN619). Los `set_` y `reset_pll` sin probar en hardware: ningún paso de placa cambia un reloj | dos revisores, aplicada | **pendiente**: guía en `device/si5351/LEEME.md`, sección 7 |
 
 ## Resultado en la placa (2026-11-29)
 
@@ -107,8 +107,6 @@ La guía completa, con el orden y los comandos, está en
   con `TODO`).
 - Confirmar con el equipo de firmware la salida de
   `arm-linux-gnueabihf-gcc -v` y sus flags de compilación.
-- Si5351: falta la nota AN619, con el mapa de registros (el chip es un
-  Si5351A preprogramado de fábrica, 20-QFN).
 - Lenguaje de `board_debug` (C o Go): se decide con una prueba de concepto de
   cada uno.
 - El link con el GCC 10.5 de crosstool-ng y la prueba con cgo no se hicieron.

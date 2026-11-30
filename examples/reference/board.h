@@ -164,6 +164,31 @@ struct fan {
 
 extern const struct fan fans[FANS];
 
+/*
+ * Clock generator: one Si5351 on CLK_I2C_PATH. The bus is a placeholder;
+ * 0x60 is the datasheet's address with A0 low.
+ */
+#define CLK_I2C_PATH "/dev/i2c-2"
+#define CLK_ADDR 0x60
+
+/*
+ * The frequency of the crystal on XA/XB (25 or 27 MHz in the datasheet)
+ * and of CLKIN (Si5351C only; 0: not used). The chip cannot know either.
+ * Placeholders.
+ */
+#define CLK_XTAL_HZ 25e6f
+#define CLK_CLKIN_HZ 0.0f
+
+/* One output of the Si5351: the net it drives, and its CLKx. */
+struct clk_output {
+	const char *net;
+	unsigned clk;		/* 0 to 7: CLK0 to CLK7 */
+};
+
+#define CLK_OUTPUTS 3
+
+extern const struct clk_output clk_outputs[CLK_OUTPUTS];
+
 /* Analog inputs: one ADS7953 on ADC_SPI_PATH. */
 struct adc_input {
 	const char *net;	/* the net at the pin */

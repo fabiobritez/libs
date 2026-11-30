@@ -3,11 +3,13 @@
  *
  *   reference            reads: identifies the chips and prints the power
  *                        telemetry, the temperatures, the core supply
- *                        setpoints, the I/O expander lines, the fans and
- *                        the ADC channels. It writes no configuration.
+ *                        setpoints, the I/O expander lines, the fans, the
+ *                        ADC channels and the clock outputs. It writes no
+ *                        configuration.
  *   reference configure  WRITES the reference configuration first (LTC2975
  *                        limits and VOUT_COMMAND, TPS6287 VSET), then
- *                        reads as above. It writes nothing to the fans.
+ *                        reads as above. It writes nothing to the fans nor
+ *                        to the clock generator.
  *   reference analog     reads the three AD5593R, and nothing else.
  *
  * The read mode is not free of effects in two chips: reading the levels of
@@ -39,6 +41,7 @@
 #include "adc.h"
 #include "analog.h"
 #include "board.h"
+#include "clocks.h"
 #include "fans.h"
 #include "gpio.h"
 #include "power.h"
@@ -98,8 +101,9 @@ int main(int argc, char **argv)
 	struct tps6287 vc[VC_RAILS];
 	struct sx1509b io[GPIO_CHIPS];
 	struct emc2305 fan;
+	struct si5351 clk;
 	struct ads7953 adc;
-	struct i2c *i2c0, *i2c1;
+	struct i2c *i2c0, *i2c1, *i2c2;
 	struct spi *spi;
 	int configure = argc == 2 && strcmp(argv[1], "configure") == 0;
 	int an = argc == 2 && strcmp(argv[1], "analog") == 0;
@@ -121,10 +125,12 @@ int main(int argc, char **argv)
 	memset(vc, 0, sizeof(vc));
 	memset(io, 0, sizeof(io));
 	memset(&fan, 0, sizeof(fan));
+	memset(&clk, 0, sizeof(clk));
 	memset(&adc, 0, sizeof(adc));
 
 	i2c0 = open_i2c(I2C0_PATH);
 	i2c1 = open_i2c(I2C1_PATH);
+	i2c2 = open_i2c(CLK_I2C_PATH);
 	spi = open_spi(ADC_SPI_PATH);
 
 	/* Each condition stops its part at the first error. */
@@ -144,9 +150,14 @@ int main(int argc, char **argv)
 	done("fans", !i2c1 || fans_init(i2c1, &fan) || fans_report(&fan));
 	printf("-- ADC\n");
 	done("ADC", !spi || adc_init(spi, &adc) || adc_report(&adc));
+	printf("-- clocks\n");
+	done("clocks", !i2c2 || clocks_init(i2c2, &clk) ||
+		       clocks_report(&clk));
 
 	if (spi)
 		spi_close(spi);
+	if (i2c2)
+		i2c_close(i2c2);
 	if (i2c1)
 		i2c_close(i2c1);
 	if (i2c0)

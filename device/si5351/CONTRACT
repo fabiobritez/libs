@@ -1,0 +1,4 @@
+# Levels of the device contract (test/contract.c) this library implements.
+# No values level: no register holds a physical value by itself.
+bus i2c
+registers

@@ -72,6 +72,7 @@ Qué buscar para cada chip:
 | SX1509B | Bus y direcciones; de cada una de las 16 líneas, si es entrada o salida y qué maneja |
 | AD5593R | Bus y dirección (`0x10` o `0x11`, según el pin `A0`); la función de cada uno de los ocho pines y qué tiene conectado; qué referencia usa y de cuánto; cómo lee el firmware las entradas analógicas. Si hay varios en un bus que comparten dirección, cómo deja el firmware uno solo respondiendo |
 | ADS7953 | En qué nodo `spidev` está; qué canales usa la placa; qué referencia y qué rango; si el firmware reprograma algo en cada lectura |
+| Si5351 | Bus y dirección (`0x60` o `0x61`); variante (A, B o C) y encapsulado: **si es 16-QFN no se corre nada**, tiene otro mapa de registros; frecuencia del cristal y, si la hay, de CLKIN; qué salidas usa la placa y qué alimenta cada una; si el firmware configura el chip o lo deja como viene de fábrica; a qué va `INTR` |
 | EMC2305 | Bus y dirección; en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; qué configura (rango, flancos, polaridad, tipo de salida); si deja habilitado el watchdog |
 
 En el informe va lo que se encontró (placa, bus, dirección, configuración),
@@ -107,13 +108,14 @@ sin copiar código del firmware.
 | `device/ad5593r` (AD5593R) | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8 | Sin correr |
 | `device/ads7953` (ADS7953) | [`device/ads7953/LEEME.md`](../device/ads7953/LEEME.md), sección 7 | Sin correr |
 | `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Sin correr |
+| `device/si5351` (Si5351A/B/C, 10-MSOP y 20-QFN) | [`device/si5351/LEEME.md`](../device/si5351/LEEME.md), sección 7 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".
 
 ## Mediciones pedidas
 
-Además de pasar las pruebas, hay tres datos del hardware que el datasheet no
+Además de pasar las pruebas, hay datos del hardware que el datasheet no
 define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 
 | Chip | Qué se quiere saber | Cómo |
@@ -121,6 +123,7 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 | AD5593R | Si el chip guarda el bit de drenador abierto de un pin que todavía no es salida | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8.9 (opción `-g`). Escribe un registro: **con acuerdo**, en un pin sin nada conectado que elige la persona responsable. El datasheet no dice qué efecto tiene ese bit en un pin que no es salida |
 | EMC2305 | Si las RPM que da la librería son la velocidad real del ventilador | Paso 1 (solo lectura). Anotar el `rpm=` de cada canal junto a la velocidad conocida de ese ventilador (la que informa el firmware, o la nominal de su hoja de datos) y sus polos |
 | EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Paso 1 (solo lectura). Anotar el `reading=` de esos canales, diciendo cuál es cada caso |
+| Si5351 | Qué se lee en el registro 0 (bits reservados y revisión) y si las frecuencias calculadas son las reales | Paso 1 (solo lectura), pasando la frecuencia del cristal. Anotar el registro 0 y, por cada salida, la frecuencia que informa el programa junto a la que la placa espera en ese reloj |
 
 ## Informe
 

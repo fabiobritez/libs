@@ -17,7 +17,7 @@ Cómo leer la columna "Quién":
 |---|---|---|
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
 | 7e | `emc2305`: dos criterios de la librería donde el datasheet no define, los dos sobre el chip. Una cuenta de tacómetro en el máximo (8191) se informa como 0 RPM. Un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Son deducciones. La primera se confirma con la 24. Para la segunda no hay paso de prueba: hace falta una placa que use el algoritmo de velocidad | Medir |
-| 7f | Si5351: el chip es un Si5351A preprogramado de fábrica en 20-QFN (8 salidas), así que el mapa de registros es el de la nota AN619. Falta la nota en la carpeta de datasheets | Dueño |
+| 7g | `si5351`: criterios de la librería donde el datasheet y la nota AN619 no definen o se contradicen. `init` no puede identificar el chip (no tiene registro de identificación): solo comprueba que algo contesta y terminó de inicializar. El reset de un PLL conserva los bits reservados del registro 177 en vez de escribir `0xAC` como el datasheet. La salida mínima se toma en 2,5 kHz (datasheet) y no en 8 kHz (nota). ¿Están bien? | Dueño / Medir |
 
 ## Datos de las placas que faltan
 
@@ -35,6 +35,7 @@ placa y con qué opciones.
 | 14 | AD5593R: en qué bus y dirección está cada uno; la función de cada pin y qué tiene conectado; si usan referencia interna o externa y de cuánto; cómo lee el firmware las entradas analógicas. Si varios comparten dirección, cómo deja el firmware uno solo respondiendo | Firmware |
 | 15 | ADS7953: qué mide cada canal, qué referencia y qué rango; si las lecturas del firmware reprograman el rango en cada trama; si usa GPIO, alarmas o modos automáticos | Firmware |
 | 16b | EMC2305: en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; rango, flancos, polaridad y tipo de salida que configura; si deja habilitado el watchdog; si lee los registros de estado (leerlos los borra para todos); a qué va `ALERT` | Firmware |
+| 16c | Si5351: bus y dirección; variante y encapsulado; frecuencia del cristal y de CLKIN; qué alimenta cada salida; si el firmware lo configura o lo deja como viene de fábrica | Firmware |
 
 ## Para medir en la placa
 
@@ -48,6 +49,7 @@ placa y con qué opciones.
 | 22 | SX1509B: si el latch de salida guarda lo que se escribe mientras la línea es entrada (decide si hay un pulso al pasarla a salida) | Medir |
 | 23 | AD5593R: **si el chip guarda el bit de drenador abierto de un pin que todavía no es salida** (pedido por el dueño: decide el orden de `set_function`); qué hace un pin cuando ninguna función lo reclama; si cambiar el modo de carga del DAC copia valores pendientes; si releer un DAC funciona después de una lectura del ADC (el paso de ADC del programa de prueba ya lo informa); si configurar un pin cambia la función de otro que tiene dos | Medir |
 | 24 | EMC2305: las RPM que da la librería contra la velocidad real del ventilador (el datasheet se contradice sobre si la cuenta es de una vuelta o de media); qué cuenta da un canal sin ventilador | Medir |
+| 25 | Si5351: qué se lee en el registro 0; si las frecuencias calculadas coinciden con las reales; los `set_` y el reset de PLL, que no se prueban en ninguna placa donde el chip alimente algo | Medir |
 
 ## Riesgos conocidos, sin acción pendiente
 
@@ -59,6 +61,9 @@ placa y con qué opciones.
 - **EMC2305 y el watchdog.** Si el firmware deja habilitado el watchdog del
   chip, a los 4 s de detener el firmware todos los ventiladores pasan al
   100 %. No daña nada, pero se nota; la guía lo avisa.
+- **Si5351 y los relojes de la placa.** Cambiar una frecuencia, resetear un
+  PLL o deshabilitar una salida puede dejar sin reloj a lo que ese chip
+  alimenta. El programa de prueba no hace ninguna de las tres cosas.
 - **`i2c_check` hace una lectura suelta en `0x45`**, que es una dirección
   posible de un TPS6287: si hubiera uno ahí podría borrarle el estado.
 - **Un `set_` no consulta el estado del chip.** Cambiar la tensión o los
@@ -86,6 +91,7 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 | 7c | `ad5593r`: al pasar un pin a drenador abierto se escribe primero la salida, y el pin maneja en push-pull un instante | Se mide si el chip guarda el bit de drenador abierto escrito antes (duda 23). Según el resultado se invierte el orden |
 | 6 | Tap y corte en `spi` y `mmio` | `spi` gana un tap como el de `i2c`. Corte, en ninguno. `mmio` no gana nada hasta que la herramienta de bring-up lo pida |
 | 7d | ¿`ads7953_check` pasa a usar el tap de `spi` en lugar de definir su propio `ioctl()`? | No había nada que decidir: se queda como está. Su guarda frena una trama no permitida antes de que salga y además inyecta errores; el tap solo ve la trama después de enviada |
+| 7f | Si5351: faltaba el mapa de registros | Resuelta: es un Si5351A preprogramado en 20-QFN, se bajó la nota AN619 y `device/si5351` 0.1.0 está escrita |
 | 7b | Funciones de `sx1509b` que hoy ningún ejemplo usa (escribir salidas y dirección) | Se quedan: la librería cubre el chip según el datasheet |
 | 11 | ¿Las tensiones de núcleo del LTC2975 son las mismas que las de los TPS6287? | Es de cada aplicación. El modo `configure` del ejemplo es de referencia |
 | 16 | Nombres de red del ejemplo | Son marcadores de referencia: los pone cada aplicación |
@@ -94,5 +100,4 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 
 ## Esperando documentación
 
-- Si5351: su librería arranca cuando esté la nota AN619, con el mapa de
-  registros (ver la 7f).
+Nada.

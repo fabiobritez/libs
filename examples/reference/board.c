@@ -154,6 +154,16 @@ const struct fan fans[FANS] = {
 };
 
 /*
+ * Placeholders: which outputs are used, and what each one drives, come
+ * from the schematic. Drop the outputs that go nowhere.
+ */
+const struct clk_output clk_outputs[CLK_OUTPUTS] = {
+	{ "CLK_OUT0", 0 },
+	{ "CLK_OUT1", 1 },
+	{ "CLK_OUT2", 2 },
+};
+
+/*
  * The nets and channels are placeholders: replace them, and check the
  * channels, with the schematic.
  */
