@@ -4,6 +4,33 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.2.1] - sin publicar
+
+### Cambiado
+
+- `ad5593r_set_function` y el drenador abierto: al entrar a `OPEN_DRAIN` u
+  `OPEN_DRAIN_INPUT` escribe `GPIO_OPENDRAIN_CONFIG` antes que
+  `GPIO_CONFIG`; al salir hacia algo que no es salida digital borra
+  `GPIO_CONFIG` antes que `GPIO_OPENDRAIN_CONFIG` (como ya hacía). Ningún
+  paso intermedio deja en los registros `GPIO_CONFIG` sin
+  `GPIO_OPENDRAIN_CONFIG`; que el pin no maneje push-pull depende de que el
+  chip aplique el bit guardado al pasar a salida, sin medir (M12). Sale de
+  la medición del paso 5 (`ad5593r_check -g`) en un AD5593R real, en un pin
+  que no era salida digital: `bit_kept=yes`, ese chip guardó el bit (un
+  chip, un pin; `REGISTROS.md` D24, respondida en parte, y P12, resuelta).
+  Con este orden el bit de drenador abierto se escribe mientras el pin
+  todavía no es salida; su efecto ahí no está especificado. La API no
+  cambia; sigue leyendo los siete registros una vez.
+- Pruebas de PC: el orden de esas escrituras, desde cada función que no es
+  salida hacia `OPEN_DRAIN` y `OPEN_DRAIN_INPUT` y de vuelta, y que ningún
+  cambio entre funciones que no son push-pull pase por una salida push-pull.
+
+### Sin probar
+
+- Que el pin arranque en drenador abierto al pasar a salida con el bit
+  escrito antes: hace falta osciloscopio (`REGISTROS.md` M12).
+- `set_function` sigue sin prueba en la placa.
+
 ## [0.2.0] - sin publicar
 
 La librería pasa a ser de un AD5593R en una dirección (`0x10` o `0x11`), con

@@ -431,6 +431,99 @@ static int t_writes(const unsigned val[7], unsigned ch, unsigned function,
 	return 1;
 }
 
+/* Pin 3 with the pattern bits, the other pins with no bit: the seven values. */
+static void t_val(unsigned bits, unsigned val[7])
+{
+	unsigned k;
+
+	for (k = 0; k < AD5593R_FN_REGS; k++)
+		val[k] = (bits >> k & 1u) << 3;
+}
+
+/* Index of the write to code in w (n writes), or 99. */
+static unsigned t_at(const struct ad5593r_wr w[], unsigned n, unsigned code)
+{
+	unsigned k;
+
+	for (k = 0; k < n; k++)
+		if (w[k].code == code)
+			return k;
+	return 99;
+}
+
+/*
+ * Pin 3 from the pattern from to function to: 1 if, after some write but the
+ * last, the pin has GPIO_CONFIG without GPIO_OPENDRAIN_CONFIG (push-pull).
+ */
+static int t_pushpull_between(unsigned from, unsigned to)
+{
+	struct ad5593r_wr w[AD5593R_FN_REGS];
+	unsigned val[7], k, n, cfg, od;
+
+	t_val(from, val);
+	cfg = val[t_pos(0x8)] >> 3 & 1u;
+	od = val[t_pos(0xc)] >> 3 & 1u;
+	n = ad5593r_fn_writes(val, 3, ad5593r_func_bits(to), w);
+	for (k = 0; k + 1 < n; k++) {
+		if (w[k].code == 0x8)
+			cfg = w[k].value >> 3 & 1u;
+		if (w[k].code == 0xc)
+			od = w[k].value >> 3 & 1u;
+		if (cfg && !od)
+			return 1;
+	}
+	return 0;
+}
+
+static void test_open_drain_order(void)
+{
+	static const unsigned not_out[] = {
+		AD5593R_FUNC_PULLDOWN, AD5593R_FUNC_ADC, AD5593R_FUNC_DAC,
+		AD5593R_FUNC_DAC_ADC, AD5593R_FUNC_INPUT, AD5593R_FUNC_TRISTATE,
+	};
+	static const unsigned od[] = {
+		AD5593R_FUNC_OPEN_DRAIN, AD5593R_FUNC_OPEN_DRAIN_INPUT,
+	};
+	struct ad5593r_wr w[AD5593R_FN_REGS];
+	unsigned val[7], i, j, p, t, n, pp;
+	int in = 1, out = 1, never = 1;
+
+	for (i = 0; i < T_N(not_out); i++)
+		for (j = 0; j < T_N(od); j++) {
+			t_val(ad5593r_func_bits(not_out[i]), val);
+			n = ad5593r_fn_writes(val, 3, ad5593r_func_bits(od[j]), w);
+			if (!(t_at(w, n, 0xc) < t_at(w, n, 0x8)) ||
+			    t_at(w, n, 0x8) == 99)
+				in = 0;
+			t_val(ad5593r_func_bits(od[j]), val);
+			n = ad5593r_fn_writes(val, 3,
+					      ad5593r_func_bits(not_out[i]), w);
+			if (!(t_at(w, n, 0x8) < t_at(w, n, 0xc)) ||
+			    t_at(w, n, 0xc) == 99)
+				out = 0;
+		}
+	check("to OPEN_DRAIN(_INPUT) from a non-output function: 0C set before 08",
+	      in);
+	check("from OPEN_DRAIN(_INPUT) to a non-output function: 08 cleared before 0C",
+	      out);
+	/*
+	 * From each of the 128 patterns (the ten functions and OTHER) without
+	 * GPIO_CONFIG alone of the two, to each function that is not push-pull.
+	 */
+	pp = 1u << t_pos(0x8);
+	for (p = 0; p < 128; p++)
+		for (t = 0; t < AD5593R_N_FUNCS; t++) {
+			if ((p & (pp | 1u << t_pos(0xc))) == pp ||
+			    t == AD5593R_FUNC_OUTPUT ||
+			    t == AD5593R_FUNC_OUTPUT_INPUT)
+				continue;
+			if (t_pushpull_between(p, t))
+				never = 0;
+		}
+	check("not push-pull, from 128 patterns: never a push-pull output in between",
+	      never);
+}
+
 static void test_function_writes(void)
 {
 	static const unsigned reset[7] = { 0, 0, 0, 0, 0, 0xff, 0 };
@@ -446,7 +539,7 @@ static void test_function_writes(void)
 	static const unsigned b2[2][2] = { { 0xa, 0x000c }, { 0x6, 0x00f3 } };
 	static const unsigned c[4][2] = { { 0x5, 0x0001 }, { 0xa, 0x0000 },
 					  { 0x8, 0x0000 }, { 0xc, 0x0000 } };
-	static const unsigned d[3][2] = { { 0x8, 0x0080 }, { 0xc, 0x0080 },
+	static const unsigned d[3][2] = { { 0xc, 0x0080 }, { 0x8, 0x0080 },
 					  { 0x6, 0x0002 } };
 	static const unsigned e[1][2] = { { 0x4, 0x0001 } };
 
@@ -461,10 +554,11 @@ static void test_function_writes(void)
 	      t_writes(out_in2, 3, AD5593R_FUNC_INPUT, b2, 2));
 	check("pin 0 OPEN_DRAIN_INPUT to DAC: 05 first, then clears 0A, 08, 0C",
 	      t_writes(odi0, 0, AD5593R_FUNC_DAC, c, 4));
-	check("pin 7 OPEN_DRAIN, other pins kept: 08 0080, 0C 0080, 06 0002",
+	check("pin 7 OPEN_DRAIN, other pins kept: 0C 0080, 08 0080, 06 0002",
 	      t_writes(mixed, 7, AD5593R_FUNC_OPEN_DRAIN, d, 3));
 	check("the function it already has: one write, the same value",
 	      t_writes(mixed, 0, AD5593R_FUNC_ADC, e, 1));
+	test_open_drain_order();
 }
 
 static void test_functions(void)
@@ -483,9 +577,8 @@ static void test_functions(void)
 		    t_funcs[k].codes)
 			ok = 0;
 	check("each function sets the registers of the datasheet", ok);
-	check("written in order: GPIO_INPUT, ADC, DAC, GPIO_CONFIG, then open drain",
-	      t_pos(0xa) < t_pos(0x8) && t_pos(0x4) < t_pos(0x5) &&
-	      t_pos(0x8) < t_pos(0xc));
+	check("written in order: GPIO_INPUT before GPIO_CONFIG, ADC before DAC",
+	      t_pos(0xa) < t_pos(0x8) && t_pos(0x4) < t_pos(0x5));
 	check("OTHER and values above the list have no registers",
 	      ad5593r_func_bits(AD5593R_FUNC_OTHER) == 0 &&
 	      ad5593r_func_bits(10) == 0 && ad5593r_func_bits(0xffffffffu) == 0);

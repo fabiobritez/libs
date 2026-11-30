@@ -770,11 +770,12 @@ puede dejar preparado el nivel antes de convertir el pin en salida. El pin
 empieza a manejar el nivel que haya en `GPIO_OUTPUT` para ese bit en el momento
 en que se escribe `GPIO_CONFIG`: 0 después de un reset, o lo que haya quedado
 de un uso anterior si el bit se guarda (D14). Para drenador abierto el datasheet
-pide el pin ya configurado como salida (p41): entre la escritura de `0x08` y la
-de `0x0C` el pin es push-pull. Con `GPIO_OUTPUT` = 0 en ese bit, los dos
-estados manejan el mismo 0; con 1, el pin maneja un 1 activo un instante
-(sección 7). Si `0x0C` se puede escribir **antes** de `0x08` y queda guardado:
-no especificado.
+pide el pin ya configurado como salida (p41): escribiendo `0x08` antes que
+`0x0C`, entre las dos el pin es push-pull; con `GPIO_OUTPUT` = 1 en ese bit,
+maneja un 1 activo un instante (sección 7). Si `0x0C` escrito **antes** de
+`0x08` queda guardado no lo dice el datasheet; un AD5593R real lo releyó (un
+chip, un pin; D24). Que el pin arranque entonces en drenador abierto: sin
+medir (M12).
 
 ### Choques entre funciones y prioridad
 
@@ -1035,12 +1036,21 @@ Notas:
   después borra el bit del pin en los registros viejos. Al revés, el pin
   pasaría por «ningún bit», que no está especificado (D22). Dentro de la
   función nueva, en este orden: `GPIO_INPUT`, `ADC_CONFIG`, `DAC_CONFIG`,
-  `GPIO_CONFIG`, `GPIO_OPENDRAIN_CONFIG`. Así la función principal de las dos
-  excepciones de p23 (el DAC, la salida) es la última escrita, y el drenador
-  abierto se escribe con el pin ya salida, como pide p41. Entre esas dos
-  escrituras el pin es salida push-pull: con su bit de `GPIO_OUTPUT` en 1
-  maneja un 1 (sección 6). Si `GPIO_OPENDRAIN_CONFIG` escrito antes que
-  `GPIO_CONFIG` queda guardado: no especificado.
+  `GPIO_OPENDRAIN_CONFIG`, `GPIO_CONFIG`. Así la función principal de las
+  dos excepciones de p23 (el DAC, la salida) es la última escrita. En el
+  borrado, `GPIO_CONFIG` antes que `GPIO_OPENDRAIN_CONFIG`. Así, al entrar
+  a drenador abierto o salir de él hacia algo que no es salida digital,
+  ningún paso intermedio deja `GPIO_CONFIG` sin `GPIO_OPENDRAIN_CONFIG` en
+  los registros. p41 pide el pin ya salida antes de
+  `GPIO_OPENDRAIN_CONFIG`; desde la `0.2.1` el orden es este porque un
+  AD5593R real releyó el bit escrito antes (un chip, un pin; D24, P12). Que
+  el pin no maneje push-pull depende de que el chip aplique ese bit al pasar
+  a salida: sin medir (M12); si no lo aplicara, el pin quedaría push-pull
+  desde la escritura de `0x08`. Con este orden el bit de `0x0C` se escribe
+  en un pin que todavía es DAC, ADC, entrada, pull-down o tres estados, y al
+  salir de drenador abierto queda puesto hasta la última escritura (eso ya
+  pasaba antes); su efecto en un pin que no es salida no está especificado
+  (p41) ni medido.
 - `set_function` reescribe cada registro de la función nueva aunque el bit ya
   esté: así la última escritura es la de esa función. Cada registro se
   reescribe con los bits de los otros pines tal como se leyeron, o sea que
@@ -1247,13 +1257,16 @@ instancia y nada se deduce de `EN_REF`.
 - **D23. `LDAC_MODE` de `01` a `00`**: la tabla 23 (p37) habla de las
   escrituras que vengan; no dice si el cambio copia lo pendiente en los
   registros de entrada (y mueve salidas DAC).
-- **D24. Orden del drenador abierto**: «The selected I/Ox pin must be set as
-  digital output pin in the GPIO_CONFIG register» (p41, tabla 28). No dice si
-  es un orden de escritura o solo que el bit no tiene efecto en un pin que no
-  es salida, ni si `GPIO_OPENDRAIN_CONFIG` escrito antes queda guardado.
-  Si el registro conserva el bit lo mide el paso 5 de la prueba en la placa
-  (`ad5593r_check -g`, `LEEME.md` 8.9); si después el pin arranca en
-  drenador abierto al pasar a salida, solo con osciloscopio (M12).
+- **D24. Orden del drenador abierto** (respondida en parte en la `0.2.1`):
+  «The selected I/Ox pin must be set as digital output pin in the
+  GPIO_CONFIG register» (p41, descripción del registro). No dice si es un
+  orden de escritura o solo que el bit no tiene efecto en un pin que no es
+  salida, ni si `GPIO_OPENDRAIN_CONFIG` escrito antes queda guardado. Lo
+  respondido: el paso 5 de la prueba en la placa (`ad5593r_check -g`,
+  `LEEME.md` 8.9), en un AD5593R real y en un pin que no era salida
+  digital, dio `bit_kept=yes`: el registro conservó el bit (un chip, un
+  pin). Sin responder: si el chip lo aplica cuando el pin pasa a salida
+  (M12) y qué efecto tiene en un pin que no es salida.
 - **D25. Temperatura sin ningún pin ADC**: «The ADC powers up if a read of the
   temperature indicator is initiated» (p26). Cuánto tarda en encenderse y si
   la primera conversión es válida: no especificado.
@@ -1291,11 +1304,10 @@ demás números se conservan.
   estado); el riesgo se documenta junto a la función.
 - **P10.** Resuelta: ADC, DAC, temperatura, pines digitales y función de los
   pines solo en la capa funcional; `CONTRACT` sin `values` (sección 9).
-- **P12. `set_function` y el drenador abierto**: se escribe `GPIO_CONFIG`
-  antes que `GPIO_OPENDRAIN_CONFIG`, como pide p41, y entre las dos el pin es
-  push-pull (sección 8). ¿Se acepta, o se mide primero si el orden inverso
-  funciona (D24) para evitar ese instante? Decidido: se mide (`ad5593r_check
-  -g`, `LEEME.md` 8.9); el orden no cambia hasta tener el resultado.
+- **P12.** Resuelta en la `0.2.1`: se midió (D24, `bit_kept=yes`) y
+  `set_function` escribe `GPIO_OPENDRAIN_CONFIG` antes que `GPIO_CONFIG` al
+  entrar a drenador abierto, y borra `GPIO_CONFIG` antes al salir (sección
+  8). Que así el pin no pase por push-pull depende de M12.
 
 ### 10.4 Qué conviene medir en la placa
 
@@ -1339,7 +1351,8 @@ se retiró en la `0.2.0` (era de una placa).
   osciloscopio, el paso a `OPEN_DRAIN` con `GPIO_OUTPUT` en 1 (D24). Y
   `set_lines`/`read_lines` en un pin `OUTPUT_INPUT`. Con un pin `DAC_ADC`
   (u `OUTPUT_INPUT`), configurar otro pin como `ADC` (o `INPUT`) y ver si el
-  primero sigue manejando su salida (D16). Si el bit de
+  primero sigue manejando su salida (D16). Que el bit de
   `GPIO_OPENDRAIN_CONFIG` escrito en un pin que todavía no es salida queda
-  guardado (D24, P12) lo mide el paso 5 del programa de placa
-  (`ad5593r_check -g`, `LEEME.md` 8.9), sin hacer salida el pin.
+  guardado ya se midió en un AD5593R real (D24, `ad5593r_check -g`,
+  `LEEME.md` 8.9); falta ver con osciloscopio que el pin arranque en
+  drenador abierto.

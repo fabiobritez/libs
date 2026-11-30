@@ -34,8 +34,8 @@
 /*
  * The seven pin function registers (REGISTROS.md section 6), in the order
  * set_function writes them: an input before an output, the ADC before the
- * DAC, GPIO_CONFIG before GPIO_OPENDRAIN_CONFIG (p41). Bit k of a pin
- * pattern is register k of this list.
+ * DAC. GPIO_CONFIG and GPIO_OPENDRAIN_CONFIG: see ad5593r_fn_writes. Bit k
+ * of a pin pattern is register k of this list.
  */
 #define AD5593R_FN_REGS 7u
 
@@ -66,7 +66,7 @@ static inline unsigned ad5593r_func_bits(unsigned function)
 		0x06,	/* DAC_ADC: ADC_CONFIG, then DAC_CONFIG */
 		0x01,	/* INPUT: GPIO_INPUT */
 		0x08,	/* OUTPUT: GPIO_CONFIG */
-		0x18,	/* OPEN_DRAIN: GPIO_CONFIG, then GPIO_OPENDRAIN_CONFIG */
+		0x18,	/* OPEN_DRAIN: GPIO_CONFIG, GPIO_OPENDRAIN_CONFIG */
 		0x40,	/* TRISTATE: IO_TS_CONFIG */
 		0x09,	/* OUTPUT_INPUT */
 		0x19,	/* OPEN_DRAIN_INPUT */
@@ -86,17 +86,27 @@ struct ad5593r_wr {
  * pattern want with the bit of channel set, always; then the others that
  * had that bit, with it cleared. The other bits go back as read. Fills w
  * and gives how many (at most AD5593R_FN_REGS).
+ * Both in the order of ad5593r_fn_reg, but setting GPIO_OPENDRAIN_CONFIG
+ * before GPIO_CONFIG, and clearing GPIO_CONFIG before it: going to or from
+ * open drain, no step in between has GPIO_CONFIG without
+ * GPIO_OPENDRAIN_CONFIG. One real AD5593R read back that bit written while
+ * the pin was not an output (REGISTROS.md D24); that it applies it when the
+ * pin becomes an output is not measured (M12).
  */
 static inline unsigned ad5593r_fn_writes(const unsigned val[], unsigned channel,
 					 unsigned want, struct ad5593r_wr w[])
 {
-	unsigned k, n = 0, bit = 1u << channel;
+	/* The set order: GPIO_OPENDRAIN_CONFIG (4) before GPIO_CONFIG (3). */
+	static const unsigned char set[AD5593R_FN_REGS] = { 0, 1, 2, 4, 3, 5, 6 };
+	unsigned i, k, n = 0, bit = 1u << channel;
 
-	for (k = 0; k < AD5593R_FN_REGS; k++)
+	for (i = 0; i < AD5593R_FN_REGS; i++) {
+		k = set[i];
 		if (want >> k & 1u) {
 			w[n].code = ad5593r_fn_reg(k);
 			w[n++].value = val[k] | bit;
 		}
+	}
 	for (k = 0; k < AD5593R_FN_REGS; k++)
 		if (!(want >> k & 1u) && (val[k] & bit)) {
 			w[n].code = ad5593r_fn_reg(k);

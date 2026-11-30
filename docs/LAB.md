@@ -105,7 +105,7 @@ sin copiar código del firmware.
 | `device/max31730` (MAX31730) | [`device/max31730/LEEME.md`](../device/max31730/LEEME.md), sección 7 | Sin correr |
 | `device/tps6287` (TPS6287B, variante LA0) | [`device/tps6287/LEEME.md`](../device/tps6287/LEEME.md), sección 8 | Sin correr |
 | `device/sx1509b` (SX1509B) | [`device/sx1509b/LEEME.md`](../device/sx1509b/LEEME.md), sección 7 | Sin correr |
-| `device/ad5593r` (AD5593R) | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8 | Sin correr |
+| `device/ad5593r` (AD5593R) | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8 | Corrió el paso 5 (`-g`): `bit_kept=yes`. Del resto falta el detalle |
 | `device/ads7953` (ADS7953) | [`device/ads7953/LEEME.md`](../device/ads7953/LEEME.md), sección 7 | Sin correr |
 | `device/emc2305` (EMC2305) | [`device/emc2305/LEEME.md`](../device/emc2305/LEEME.md), sección 7 | Corrió el paso de solo lectura con la 0.1.0: un canal sin ventilador se informaba como 480,1 RPM. Corregido en la 0.1.1; repetir con los binarios nuevos |
 | `device/si5351` (Si5351A/B/C, 10-MSOP y 20-QFN) | [`device/si5351/LEEME.md`](../device/si5351/LEEME.md), sección 7 | Sin correr |
@@ -120,7 +120,7 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 
 | Chip | Qué se quiere saber | Cómo |
 |---|---|---|
-| AD5593R | Si el chip guarda el bit de drenador abierto de un pin que todavía no es salida | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8.9 (opción `-g`). Escribe un registro: **con acuerdo**, en un pin sin nada conectado que elige la persona responsable. El datasheet no dice qué efecto tiene ese bit en un pin que no es salida |
+| AD5593R | Si el chip guarda el bit de drenador abierto de un pin que todavía no es salida | **Medido en un chip y un pin: sí** (`bit_kept=yes`). Que el pin arranque en drenador abierto al pasar a salida sigue sin medir (osciloscopio). No hace falta repetirlo, salvo en un chip nuevo: [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8.9 (opción `-g`), con acuerdo y en un pin sin nada conectado |
 | EMC2305 | Si las RPM que da la librería son la velocidad real del ventilador. **Sigue sin medir**: hace falta un canal con un ventilador girando | Paso 1 (solo lectura). Anotar el `rpm=` de cada canal junto a la velocidad conocida de ese ventilador (la que informa el firmware, o la nominal de su hoja de datos) y sus polos |
 | EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Medido sin ventilador: `0xFFF0` en los cinco canales de un chip (con un ventilador detenido, sin medir). Con la 0.1.0 el programa lo informaba como 480,1 RPM; desde la 0.1.1 informa 0. Falta saber por qué el canal que debería tener ventilador leyó lo mismo: anotar su `setting=`, su `mode=` y si el ventilador giraba a la vista |
 | LTC2975 | Si las lecturas de `0xB5` que el chip rechazó con la 0.1.0 dejaron una falla marcada | Primero, de la salida de `-p` que ya existe: el valor de `STATUS_WORD` de cada página y la línea de `MFR_LTC_RESERVED_2` (`0xBC`). Después, paso de solo lectura en cada LTC2975 donde se corrió `-p` con los binarios anteriores: anotar `STATUS_CML` y `MFR_PADS`, y decir si desde entonces hubo corte de alimentación o corrió el firmware (si lo hubo, el dato no sirve) |

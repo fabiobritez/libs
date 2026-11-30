@@ -40,7 +40,7 @@ extern "C" {
 
 #define AD5593R_VERSION_MAJOR 0
 #define AD5593R_VERSION_MINOR 2
-#define AD5593R_VERSION_PATCH 0
+#define AD5593R_VERSION_PATCH 1
 
 /* Channels: the pins I/O0 to I/O7. */
 #define AD5593R_CHANNELS 8
@@ -212,12 +212,22 @@ int ad5593r_get_function(struct ad5593r *dev, unsigned channel,
 /*
  * set_function: reads the seven registers, sets the pin's bit in each
  * register of function, in this order: GPIO_INPUT, ADC_CONFIG, DAC_CONFIG,
- * GPIO_CONFIG, GPIO_OPENDRAIN_CONFIG (p41); then clears it in the others
- * that had it. function OTHER or unknown: -EINVAL. With IO_LOCK set the
+ * GPIO_OPENDRAIN_CONFIG, GPIO_CONFIG, PULLDWN_CONFIG, IO_TS_CONFIG; then
+ * clears it in the others that had it, in the order GPIO_INPUT, ADC_CONFIG,
+ * DAC_CONFIG, GPIO_CONFIG, GPIO_OPENDRAIN_CONFIG, PULLDWN_CONFIG,
+ * IO_TS_CONFIG. function OTHER or unknown: -EINVAL. With IO_LOCK set the
  * chip ignores the writes without error.
  * A DAC drives at once the code of its DAC register: write it first with
- * set_dac. An output drives at once its GPIO_OUTPUT bit; an open drain pin
- * drives it push-pull until GPIO_OPENDRAIN_CONFIG is written.
+ * set_dac. An output drives at once its GPIO_OUTPUT bit.
+ * Going to or from open drain, no step in between leaves GPIO_CONFIG without
+ * GPIO_OPENDRAIN_CONFIG. p41 asks for the pin to be an output already; one
+ * real AD5593R read back the open drain bit written before (one pin). That
+ * the chip applies it when the pin becomes an output is not measured: if
+ * not, the pin is push-pull from the write of GPIO_CONFIG.
+ * Going to open drain, the open drain bit is written while the pin is still
+ * DAC, ADC, input, pull-down or three-state; going from it, it stays set
+ * until the last write. Its effect on a pin that is not an output is not
+ * specified (p41) and not measured.
  * Each register written goes back with the other pins' bits as read: the
  * datasheet does not say whether rewriting the bit of a pin that has two
  * functions (DAC_ADC, OUTPUT_INPUT) changes which one leads; not measured.

@@ -17,7 +17,7 @@ Estado al 2026-11-30.
 | `bus/spi` 0.2.0 | agrega `spi_xfer16` (palabras de 16 bits) | hecha y aplicada | **pendiente** |
 | `bus/spi` 0.3.0 | agrega `spi_set_tap` (un tap como el de `i2c`) | hecha y aplicada | **pendiente**: `spi_check`, sin opciones y con `-x` |
 | `device/sx1509b` 0.1.0 | listo; `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/sx1509b/LEEME.md`, sección 7 |
-| `device/ad5593r` 0.2.0 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware. El programa de prueba suma el paso `-g`, que mide si el chip guarda el bit de drenador abierto | hecha y aplicada | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
+| `device/ad5593r` 0.2.1 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware. La 0.2.1 escribe el bit de drenador abierto antes de hacer salida al pin: el paso `-g` midió que el chip lo guarda (`bit_kept=yes`) | hecha y aplicada; el cambio de orden, una | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
 | `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
 | `device/emc2305` 0.1.1 | listo; `set_target_rpm` sin probar en hardware. La 0.1.1 informa 0 RPM en toda lectura con el byte alto en `0xFF` | hecha y aplicada; la corrección, una | el paso de solo lectura corrió con la 0.1.0 (ver abajo); **pendiente** repetirlo con la 0.1.1 y medir un ventilador girando |
 | `device/si5351` 0.1.0 | listo, para Si5351A/B/C en 10-MSOP y 20-QFN (nota AN619). Los `set_` y `reset_pll` sin probar en hardware: ningún paso de placa cambia un reloj | dos revisores, aplicada | **pendiente**: guía en `device/si5351/LEEME.md`, sección 7 |
@@ -77,12 +77,13 @@ qué pasos, si se corrieron los pasos con acuerdo, y los valores de cada
 medición): hasta
 tenerlo, la tabla de estado de arriba no se cambia para las otras librerías.
 
-Lo que sí se informó con datos, del EMC2305:
+Lo que sí se informó con datos, del EMC2305 y del AD5593R:
 
 | Qué se quería saber | Resultado informado |
 |---|---|
 | ¿Qué cuenta da un canal sin ventilador? | `0xFFF0` (cuenta 8190) en los cinco canales, cuatro de ellos sin ventilador. No es el máximo (8191) que se había deducido |
 | ¿Qué informaba la librería? | 480,1 RPM en los cinco, con la 0.1.0. Corregido en la 0.1.1: byte alto `0xFF` es 0 RPM |
+| AD5593R: ¿guarda el bit de drenador abierto de un pin que no es salida? | Sí (`bit_kept=yes`, paso `-g`, un chip y un pin). Que el pin arranque en drenador abierto sigue sin medir: hace falta osciloscopio |
 | ¿Las RPM son la velocidad real? | Sin medir: el canal que debería tener ventilador leyó igual que los vacíos, así que no hubo ninguna velocidad real con la que comparar |
 
 ## Cómo se corren las pruebas en la placa
