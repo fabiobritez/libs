@@ -196,10 +196,8 @@ salió bien.
 ## 5. Capa funcional
 
 Sale de lo que necesita [`examples/reference/thermal.c`](../../examples/reference/thermal.c):
-leer las cuatro temperaturas y saber cuáles valen. `ideas.md` no dice qué
-configura hoy el firmware en este chip (`REGISTROS.md`, P8), así que no hay
-umbrales, alertas ni configuración: lo demás se alcanza con `read_value` y
-`write_value`.
+leer las cuatro temperaturas y saber cuáles valen. No hay umbrales, alertas
+ni configuración: lo demás se alcanza con `read_value` y `write_value`.
 
 | Función | Qué lee | Efecto en el chip |
 |---|---|---|
@@ -298,11 +296,11 @@ programa **no abre el bus**.
    (`PRUEBA_EN_PLACA.md`, sección 4). El paso 2 borra alarmas que el
    firmware podría estar esperando leer.
 3. Preguntar a la persona responsable **en qué bus y en qué dirección está
-   el MAX31730 de esta placa**. Por defecto el programa usa el bus 0 y la
-   dirección `0x1C` (los de la placa de referencia). Si es otra, se pasan
-   con `-b N` y `-a XX` (hex, sin `0x`). El chip solo puede estar en
-   `1c`–`1f` o `4c`–`4f`; no probar direcciones por cuenta propia
-   (`docs/LAB.md`, regla 5). En los comandos de abajo, `OPC` son esas
+   el MAX31730 de esta placa**. Los valores por defecto del programa son el
+   bus 0 y la dirección `0x1C` (`ADD` a GND, tabla 17 del datasheet); según
+   la placa, se cambian con `-b N` y `-a XX` (hex, sin `0x`). El chip solo
+   puede estar en `1c`–`1f` o `4c`–`4f`; no probar direcciones por cuenta
+   propia (`docs/LAB.md`, regla 5). En los comandos de abajo, `OPC` son esas
    opciones: vacío con los valores por defecto, o por ejemplo `-b 1 -a 4c`.
 
 ### 7.3 Los binarios

@@ -167,9 +167,8 @@ EMC2301/2/3/5 also supports the I²C Block Read and Block Write protocols"
 - **Block Read y Block Write son de formato I²C, sin byte de cuenta**: "The
   Block Read and Block Write protocols are only compliant with I²C data
   formatting. They do not support SMBus formatting for Block Read and Block
-  Write protocols." (p22). Una lectura de 2 bytes es un Block Read de N = 2.
-  Los adaptadores de la placa no hacen block read de SMBus (`ideas.md` §1),
-  y no hace falta.
+  Write protocols." (p22). Una lectura de 2 bytes es un Block Read de N = 2:
+  no hace falta que el adaptador haga block read de SMBus.
 - **No hay PEC**: el datasheet no lo menciona (no especificado).
   *Deducción*, como en el MAX31730: con el autoincremento, un byte de PEC
   agregado a una escritura se escribiría en el registro siguiente, y en una
@@ -836,8 +835,9 @@ disabled." (p19).
   power-up" (p19). *Deducción*: una lectura tampoco. Mientras está armado,
   el chip no revisa stall (p19).
 - **Continuo** (`WD_EN` = 1): arranca enseguida y se reinicia con "any
-  access (read or write) to the SMBus register set" (p19). **Si se detiene
-  el firmware con `WD_EN` = 1, a los 4 s de la última transacción todos los
+  access (read or write) to the SMBus register set" (p19). **Si quien maneja
+  el chip deja `WD_EN` = 1 y deja de acceder al chip (pasa, por ejemplo, al
+  detener el firmware), a los 4 s de la última transacción todos los
   ventiladores pasan al 100 %**, y quedan así hasta que alguien los vuelva a
   programar (p19, p30).
 - Qué cuenta como "activity": "any access ... to the SMBus register set";
@@ -912,7 +912,8 @@ p19).
 ### 7.3 Lo que una herramienta no debería hacer sin saberlo
 
 - Volcar todos los registros con una lectura secuencial, o leer
-  `0x24`–`0x27`: le borra al firmware los estados de falla.
+  `0x24`–`0x27`: le borra los estados de falla a cualquier otro programa
+  que los lea.
 - Lecturas sueltas (receive byte), o leer `0x0C`.
 - Escribir o leer con PEC, o escribir más bytes que los del registro: el
   autoincremento sigue en el registro siguiente.
@@ -920,7 +921,8 @@ p19).
   solo por el byte alto (aplica un bajo viejo).
 - Escribir `0x20` con un read-modify-write sin cuidar `DRECK` y `WD_EN`.
 - Escribir `LOCK` = 1.
-- Detener el firmware sin mirar `WD_EN`.
+- Dejar de acceder al chip (detener el programa que lo maneja) sin mirar
+  `WD_EN`.
 - Asumir que `Fan n Setting` es el ciclo de trabajo del pin (polaridad) o
   que es lo último escrito (FSC, rampa, watchdog).
 
@@ -1116,15 +1118,8 @@ documento.
 
 ### 10.3 Preguntas para el dueño
 
-- **P1.** ¿Qué usa el firmware: modo directo o el algoritmo, y en qué
-  ventiladores? ¿Habilita `WD_EN`? (Si lo habilita, detener el firmware
-  lleva los ventiladores al 100 % a los 4 s.)
-- **P2.** ¿Cuántos ventiladores tiene la placa de referencia, en qué
-  canales y de cuántos polos? ¿El firmware pone `EDGx` según los polos?
-- **P3.** ¿`/ALERT` está conectado? ¿A qué (la FPGA, una interrupción)?
-  ¿Comparte línea con otros chips del bus?
-- **P4.** `read_status` borra los cuatro registros de estado para todos.
-  ¿El firmware los lee? Si los dos los leen, uno le roba al otro.
+P1 a P4 eran sobre una placa y se sacaron; los números no se reutilizan.
+
 - **P5.** 0 RPM para la cuenta 8191 y para el objetivo "apagado"
   (sección 3): ¿alcanza, o se prefiere un error (`-ENODATA`) para la
   lectura saturada?
@@ -1132,16 +1127,17 @@ documento.
 
 ### 10.4 Qué conviene medir en la placa
 
-Todo con lecturas, salvo donde se dice. Con el firmware detenido y sabiendo
-`WD_EN` (6.6).
+Todo con lecturas, salvo donde se dice. Sin otro programa usando el chip y
+sabiendo `WD_EN` (6.6).
 
 - **M1.** `0xFD`, `0xFE`, `0xFF`: ¿`0x34`, `0x5D`, `0x80`? (D3). Ya lo
   informa `i2c_check`.
-- **M2.** `0xFC`: ¿`ADR` = `101` en `0x4D`? ¿Qué `FSP`?
-- **M3.** La configuración que dejó el firmware: `0x20`, `0x29`–`0x2D`, y de
+- **M2.** `0xFC`: ¿`ADR` coincide con la dirección en la que contesta el
+  chip (tabla 5-1)? ¿Qué `FSP`?
+- **M3.** La configuración que tiene el chip: `0x20`, `0x29`–`0x2D`, y de
   cada ventilador `Configuration 1` y `2`, `Gain`, `Spin Up`, `Max Step`,
-  `Minimum Drive`, `Valid TACH Count`, `Drive Fail Band`, objetivo. Sirve
-  además para confirmar los POR (D1) en los canales que el firmware no toca.
+  `Minimum Drive`, `Valid TACH Count`, `Drive Fail Band`, objetivo. En los
+  canales que nadie configuró, sirve además para confirmar los POR (D1).
 - **M4.** `TACH n Reading` de un canal sin ventilador: ¿`0xFFF8`?
   (sección 3).
 - **M5.** **La conversión a RPM** (D6, D7): en un ventilador con velocidad

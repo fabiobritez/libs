@@ -1,11 +1,9 @@
 /*
- * Reference board analog I/O: the AD5593R part of the example
- * application.
+ * Reference application: the AD5593R part.
  *
- * ideas.md says only that there are three AD5593R at 0x10, selected by an
- * A0 pin that the FPGA drives. What each channel is and which reference
- * the chips use are not known, so this part only reads what the firmware
- * configured: it writes no configuration, no DAC and no digital output.
+ * What each channel is and which reference the chips use depend on the
+ * board, so this part only reads the chips as they are configured: it
+ * writes no configuration, no DAC and no digital output.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -80,9 +78,9 @@ int analog_report(struct i2c *bus, unsigned chip)
 	if (r)
 		return r;
 	/*
-	 * Select an_chips[chip] here: drive the A0 pins through the FPGA so
-	 * that it alone answers at AN_ADDR. Not written: which FPGA register
-	 * does it, and with which value, is not known (DUDAS.md 14).
+	 * Select an_chips[chip] here: drive the A0 pins so that it alone
+	 * answers at AN_ADDR. Not written: how A0 is driven depends on the
+	 * board.
 	 */
 	r = ad5593r_init(&dev, bus, AN_ADDR);
 	if (!r)

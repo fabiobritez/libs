@@ -247,7 +247,7 @@ palabras (`RegLEDDriverEnableB` → `Reg LED Driver Enable B`, `RegTOn0` →
   tomado, y escribe siempre (también con `mask` 0).
 - **Un registro `READ_EFFECT` se lee si se pide**: la capa de registros no lo
   protege; la herramienta decide por el flag. Vale para todos los que leen
-  el chip: leer `RegData` le borra las interrupciones al firmware.
+  el chip: leer `RegData` le borra las interrupciones a quien las espere.
 - Los bits sin uso no están en el descriptor: `update_reg` usa la máscara del
   que llama. `REGISTROS.md` recomienda escribirlos en 0.
 - Sin espera ni estado "ocupado": el chip no tiene.
@@ -285,7 +285,7 @@ cuatro direcciones pasa por un SX1509B. **Un `init` exitoso no prueba que el
 chip sea un SX1509B.** `REGISTROS.md` (sección 1, P10) propone exigir además
 los bits sin uso de `RegClock`, `RegDebounceConfig`, `RegKeyConfig1` y
 `RegKeyConfig2` en 0, pero el datasheet no dice qué se lee en ellos: `init`
-no los exige hasta medirlos en la placa (M3). El programa de placa los lee e
+no los exige hasta medirlos en hardware (M3). El programa de placa los lee e
 informa (`unused_bits_zero=`).
 
 ## 5. Capa funcional
@@ -399,9 +399,9 @@ bus (tabla, mapeo, argumentos), el programa **no abre el bus**.
 
 ### 7.2 Antes de empezar: qué averiguar en el firmware
 
-Este chip maneja líneas de la placa, y **en la placa de referencia no se sabe
-qué maneja cada una**. Antes de correr nada, buscar en el código del
-firmware (y en sus headers de hardware), como pide `docs/LAB.md`:
+Este chip maneja líneas de la placa, y **la librería no sabe qué maneja cada
+una**. Antes de correr nada, buscar en el código del firmware de la placa (y
+en sus headers de hardware), como pide `docs/LAB.md`:
 
 1. **Qué placas** de las disponibles en el laboratorio tienen SX1509B.
 2. Para cada una, **en qué bus y en qué direcciones** están. El chip solo
@@ -417,8 +417,9 @@ firmware (y en sus headers de hardware), como pide `docs/LAB.md`:
 
 Con eso se decide:
 
-- La placa y las opciones (`-b`, `-a`). Por defecto el programa usa el bus
-  1 y las direcciones `0x3E` y `0x3F` (los de la placa de referencia). En los
+- La placa y las opciones (`-b`, `-a`). Los valores por defecto del programa
+  son el bus 1 y las direcciones `0x3E` y `0x3F`, y se cambian con esas
+  opciones según la placa. En los
   comandos de abajo, `OPC` son esas opciones: vacío con los valores por
   defecto, o por ejemplo `-b 2 -a 70`. No inventar direcciones
   (`docs/LAB.md`, regla 5).
@@ -736,11 +737,11 @@ En `CHIP EN ESTA PLACA` del informe, además del bus y las direcciones, **la
 configuración de cada línea tal como la deja el firmware**, sin copiar
 código: por chip, una línea por cada `IOn` con entrada o salida, qué señal
 maneja o lee, y pulls, drenador abierto o
-polaridad si los pone. Y lo que no se pudo determinar. Es lo que el proyecto
-necesita para la pregunta P1 de `REGISTROS.md`.
+polaridad si los pone. Y lo que no se pudo determinar. Es lo que hace falta
+para agregar una prueba que escriba las salidas (sección 5).
 
 Lo que el proyecto necesita de esta prueba (`REGISTROS.md`, sección 9.4): la
-configuración que dejó el firmware (`SUMMARY config` y el volcado: M1,
+configuración que tiene el chip (`SUMMARY config` y el volcado: M1,
 `misc=`: M2), los bits sin uso (`unused_bits_zero`: M3), lo pendiente
 (`SUMMARY pending`: M4) y, con el paso 2, los niveles y lo que quedó
 pendiente después de leerlos (`SUMMARY lines`: M5 en parte, M6).

@@ -5,9 +5,9 @@ de LED y motor de teclado) sacada del datasheet, como paso previo a la
 librería `sx1509b`. No es código: es la referencia contra la que se escribe y
 se revisa la librería.
 
-Este chip maneja líneas digitales de la placa, y en la placa de referencia no
-se sabe qué maneja cada una: **cualquier escritura puede mover un enable o un
-reset real**. La sección 6 junta todo lo que tiene efecto, incluidas las
+Este chip maneja líneas digitales de una placa, y la librería no sabe qué
+maneja cada una: **cualquier escritura puede mover un enable o un reset
+real**. La sección 6 junta todo lo que tiene efecto, incluidas las
 escrituras que cambian el nivel de un pin de forma no evidente.
 
 ## Fuentes y convenciones
@@ -65,22 +65,17 @@ Dos pines, `ADDR1` (pin 10) y `ADDR0` (pin 26), «connect to VDDM or GND»
   para distinguir los dos modelos, si alguna vez hiciera falta.
 - Que `ADDR0` es el bit bajo de `ADDR[1:0]` es *deducción* por el nombre: la
   tabla no lo dice de otra forma.
-- **Placa de referencia** (`ideas.md` §6: `0x3E` y `0x3F` en `/dev/i2c-1`):
-  las dos están en la tabla. *Deducción*: los dos tienen `ADDR1` = 0, y
-  `ADDR0` = 0 el de `0x3E` y = 1 el de `0x3F`.
 - Si los pines se muestrean solo al encender o todo el tiempo: no
   especificado.
 - Fuera del datasheet (*deducción*, a tener en cuenta en un escaneo):
   `0x70`–`0x77` es el rango típico de los multiplexores I2C, donde el byte
-  de registro de una lectura se toma como dato. En la placa de referencia los
-  SX1509B no están ahí.
+  de registro de una lectura se toma como dato.
 
 ### Identificador
 
 **El chip no tiene ningún registro de identidad, de fabricante ni de
 revisión.** El mapa (tabla 10, p26–p27) no tiene ninguno, y los valores de
-reset no sirven para identificar porque son configuración que el firmware
-cambia.
+reset no sirven para identificar porque son configuración escribible.
 
 Lo que el datasheet garantiza al leer:
 
@@ -104,7 +99,7 @@ registro, sección 2):
    (`0x25`) y `RegKeyConfig2` (`0x26`) y exigir 0 en sus bits sin uso:
    `0x1E & 0x80`, `0x22 & 0xF8`, `0x25 & 0x88`, `0x26 & 0xC0`. Es un
    **indicio**, no una garantía (no especificado qué se lee); confirmarlo en
-   la placa (M3) antes de exigirlo.
+   hardware (M3) antes de exigirlo.
 4. Opcional: leer `RegMisc` (`0x1F`) e informar autoincremento (b1) y
    autoclear (b0). Sirve para el diagnóstico, no para decidir el protocolo
    (sección 7: la librería no depende de `RegMisc`).
@@ -193,8 +188,8 @@ compatible», modo estándar (100 kbit/s) o rápido (400 kbit/s) (p13).
   `0x7F`: no especificado. *Recomendación*: no cruzar huecos.
 - Dónde queda el puntero al terminar una transacción, y su valor después de
   un POR o un reset: no especificado.
-- **El protocolo depende de un registro escribible.** Cualquiera (el
-  firmware, una herramienta) puede apagar el autoincremento, y una lectura de
+- **El protocolo depende de un registro escribible.** Cualquiera (otro
+  programa, una herramienta) puede apagar el autoincremento, y una lectura de
   2 bytes cambia de significado. *Recomendación*: la librería usa **solo
   transacciones de un byte de dato**, que significan lo mismo con
   cualquier valor de `RegMisc` b1.
@@ -206,9 +201,9 @@ byte de registro (receive byte, como `i2cdetect -r`) no está descrita**: no
 especificado qué devuelve. *Deducción*: si el chip devuelve el registro al
 que quedó apuntando, una lectura suelta después de que alguien leyó
 `RegDataA` lee `RegDataA` otra vez y **borra `RegInterruptSourceA`**; después
-de leer `RegKeyData2`, borra el dato de teclado. El firmware y una
-herramienta en el mismo bus son, para esto, dos maestros. Es la razón por la
-que el escaneo del proyecto no hace lecturas sueltas en `0x3E`/`0x3F`: la
+de leer `RegKeyData2`, borra el dato de teclado. Dos programas en el mismo
+bus son, para esto, dos maestros. Es la razón por la que el escaneo del
+proyecto no hace lecturas sueltas en las direcciones del SX1509B: la
 decisión es correcta aunque el datasheet no lo diga (I2).
 
 ### Pares A/B (registros de 16 bits)
@@ -276,12 +271,11 @@ sacarlo, ninguna por software sobre el mismo bus:
 | 9 pulsos de SCL del maestro | «Bus clear» de la especificación I2C (NXP UM10204), **no está en este datasheet** | — | Depende del adaptador |
 
 - `NRESET` «must be connected to VDDM (or greater) either directly (if not
-  used), or via a resistor» (p12). En la placa de referencia: no se sabe
-  (P3).
+  used), or via a resistor» (p12).
 - **`RegMisc` b2 cambia lo que hace `NRESET`**, y «This bit is can only be
   reset manually or by POR, not by NRESET.» (p29). Con b2 = 1, un `NRESET`
   ya no devuelve las líneas a entrada ni vuelve la configuración a su valor
-  de reset: si el firmware o la placa cuentan con `NRESET` para dejar los
+  de reset: si la aplicación o la placa cuentan con `NRESET` para dejar los
   pines en un estado seguro, ese bit lo anula.
 - Si `RegReset` (equivalente a POR) borra también `RegMisc` b2: *deducción*,
   sí («same as POR»), pero el texto de b2 nombra solo «manually or by POR».
@@ -813,7 +807,6 @@ especificado.
   `f_OSC` por OSCIO (§4.8.6, p20): uno con OSCOUT y los otros con OSCIN.
 - **Pasar OSCIO a salida cuando afuera hay otra salida (el OSCOUT de otro
   chip, un oscilador) es un cortocircuito entre dos salidas** (*deducción*).
-  En la placa de referencia no se sabe a qué va OSCIO (P4).
 - Tiempo de arranque del oscilador: no especificado.
 
 ### Driver de LED (PWM, parpadeo, fundido)
@@ -967,7 +960,7 @@ Secuencia: dos escrituras de un byte, **dos transacciones**:
 
 - **Volcar todos los registros con una lectura secuencial**, o leer
   `0x10`, `0x11` o `0x28`: le borra las interrupciones y el dato de teclado
-  al firmware, suelta `NINT` y reanuda el barrido.
+  a la aplicación que use el chip, suelta `NINT` y reanuda el barrido.
 - **Lecturas sueltas** sin fijar el registro.
 - **Leer o escribir por palabra** (`i2c_read_word`/`i2c_write_word`): el
   orden es B primero, al revés de la palabra LSB primero; desde una dirección
@@ -979,8 +972,8 @@ Secuencia: dos escrituras de un byte, **dos transacciones**:
   bits en 1 y los vuelve a escribir en 1, y así **borra todas** las
   interrupciones pendientes, no solo las de la máscara.
 - Escribir `RegDir`, `RegPolarity`, `RegOpenDrain`, los pulls o el traductor
-  sin saber qué maneja cada línea en la placa (P1).
-- Escribir `RegClock` (OSCIO, P4), `RegMisc` (protocolo, `NRESET`) o
+  sin saber qué maneja cada línea en la placa.
+- Escribir `RegClock` (OSCIO), `RegMisc` (protocolo, `NRESET`) o
   `RegKeyConfig2`.
 - Escribir `0x12` en `RegReset` «para probar», o cualquier cosa en
   `RegTest1`/`2`.
@@ -1027,9 +1020,8 @@ leer-modificar-escribir (con los riesgos de la sección 6.2 si es `RegData`).
 completo la capa funcional no hace ningún leer-modificar-escribir; lo que
 tiene que ser atómico (con el bus tomado, que ya da el mutex recursivo de
 `i2c`) son las secuencias de varias escrituras (`set_lines`, los `set_` de
-16 líneas, `soft_reset`) y `update_reg` de la capa de registros. `ideas.md`
-§1: el firmware y `board_debug` nunca corren a la vez, así que no hay otro
-maestro mientras se respete eso.
+16 líneas, `soft_reset`) y `update_reg` de la capa de registros. El lock no
+cubre a otro maestro en el bus.
 
 **Cambiar una sola salida** queda resuelto por la decisión de arriba: la
 aplicación lleva el valor de las 8 o 16 líneas y escribe el banco. Opciones
@@ -1049,10 +1041,8 @@ Cómo armar las transacciones con `i2c`:
 - Nunca `i2c_read_word`/`i2c_write_word`, `i2c_recv_byte`,
   `i2c_send_byte` ni `i2c_read_block`.
 
-Lo que hace hoy el firmware con estos dos chips no está en `ideas.md` (P6).
-Según `ideas.md` §9, la capa funcional sale del fragmento de
-`examples/reference/` que reproduzca eso; la tabla de arriba es el mínimo
-para discutir, y el resto queda en la capa de registros.
+La tabla de arriba es el mínimo para discutir; el resto queda en la capa de
+registros.
 
 ---
 
@@ -1257,30 +1247,9 @@ Confirmadas en el PDF.
 
 ### 9.3 Preguntas para el dueño
 
-- **P1. Qué maneja cada línea.** Para cada uno de los dos chips (`0x3E` y
-  `0x3F`), qué hay en cada una de las 16 líneas: nombre de red, si es entrada
-  o salida, activa en alto o en bajo, qué pasa si cambia (un enable de
-  alimentación, un reset, un LED, una entrada de estado), si tiene
-  resistencia externa, y qué nivel es el seguro. **Esa configuración no se
-  conoce, y no hace falta para escribir la librería.** Quien corra las
-  pruebas en el laboratorio la tiene que buscar en el firmware **antes de
-  cualquier prueba que escriba**; y solo se prueba lo que una placa
-  existente usa (ninguna función ni registro se prueba en una línea cuyo uso
-  no se conozca).
-- **P2. `NINT`.** ¿Está conectado? ¿A qué (la FPGA, un pin del HPS)? ¿Los
-  dos chips comparten la línea? ¿El firmware usa interrupciones o solo
-  consulta?
-- **P3. `NRESET`.** ¿Va fijo a VDDM o a un pin que la placa maneja? ¿Los dos
-  chips lo comparten? Es la única forma de destrabar el bus sin cortar la
-  alimentación.
-- **P4. OSCIO.** ¿Está conectado a algo? ¿Los dos chips lo comparten? (Pasar
-  OSCIO a salida con otra salida afuera es un cortocircuito.)
-- **P5. Tensiones.** ¿VDDM, VCC1 y VCC2 de cada chip? ¿Hay entradas que
-  puedan pasar de 3,6 V (`RegHighInput`)? ¿Algún banco por debajo de 1,65 V?
-- **P6. Uso actual del firmware.** ¿Qué escribe al arrancar (direcciones,
-  niveles, pulls, polaridad)? ¿Usa el driver de LED, el teclado, el traductor
-  de nivel o el antirrebote? ¿Cambia `RegMisc` (autoincremento, autoclear,
-  `NRESET`)? ¿Usa lecturas o escrituras de 2 bytes? ¿Hace un `RegReset`?
+Las preguntas P1 a P6 y P13 eran sobre una placa o un firmware y se sacaron;
+sus números no se reutilizan.
+
 - **P7.** (Resuelta: las escrituras de la capa funcional son por banco o
   por las 16 líneas, sin leer antes; sección 7.)
 - **P8. SX1508B.** ¿La librería es solo del SX1509B, o conviene prever el
@@ -1291,20 +1260,16 @@ Confirmadas en el PDF.
   `RegReset` = 0, o se exigen también los bits sin uso en 0 (después de M3)?
 - **P11.** (Resuelta: `RegKeyData1` no lleva `READ_EFFECT`.)
 - **P12.** (Resuelta: sin flag propio; `CLEARS` alcanza.)
-- **P13. Línea apagada.** Después de un reset (POR, `NRESET`, brown-out) todas
-  las líneas quedan en alta impedancia: ¿la placa tiene resistencias que
-  dejen cada enable en su estado seguro? Importa para saber si un
-  `soft_reset` es inofensivo o apaga algo.
 
-### 9.4 Qué conviene medir en la placa
+### 9.4 Qué conviene medir en hardware
 
 Todo con lecturas de un byte con byte de registro, con el firmware detenido,
 salvo donde se dice.
 
-- **M1.** Configuración que dejó el firmware: read byte de `0x00`–`0x0F`,
-  `0x12`–`0x27`, `0x29`–`0x6A` y `0x7D`, en los dos chips. **Sin** `0x10`,
-  `0x11`, `0x28`, `0x7E`, `0x7F`. Da direcciones, pulls, polaridad,
-  máscaras, reloj, LED y teclado: responde buena parte de P6.
+- **M1.** Configuración actual del chip: read byte de `0x00`–`0x0F`,
+  `0x12`–`0x27`, `0x29`–`0x6A` y `0x7D`. **Sin** `0x10`, `0x11`, `0x28`,
+  `0x7E`, `0x7F`. Da direcciones, pulls, polaridad, máscaras, reloj, LED y
+  teclado.
 - **M2.** `RegMisc` (`0x1F`): ¿autoincremento y autoclear en su valor de
   reset? ¿`NRESET` como POR?
 - **M3.** Indicios de identidad: `0x7D` = `0x00`; bits sin uso de `0x1E`,
@@ -1316,7 +1281,7 @@ salvo donde se dice.
   después de M4 y volver a leer `0x18`/`0x19` para ver **qué borró leer
   `0x11` solo** (responde D8 si había algo pendiente).
 - **M6.** Comparar el nivel de cada salida (`RegDir` = 0 en M1) con lo que se
-  espera de la placa (P1): una salida cuyo pin no coincide con su función es
+  espera según el circuito: una salida cuyo pin no coincide con su función es
   candidata al problema de leer-modificar-escribir.
 - **M7.** Lectura de 2 bytes desde `0x00` (si M2 dio autoincremento
   encendido): tiene que dar `0x00` y `0x01` de M1. Confirma el
@@ -1326,8 +1291,8 @@ salvo donde se dice.
   porque el puntero quedó en `0x00`; hacerlo solo con el firmware detenido.
 - **M9.** No medir, salvo que haga falta: direcciones fuera del mapa
   (`0x6B`–`0x7C`), `0x7E`/`0x7F`, `0x28`.
-- **M10.** Primera escritura (con acuerdo, y solo en una línea que P1 diga
-  que está libre y sin nada conectado): con la línea como entrada, escribir
+- **M10.** Primera escritura (con acuerdo, y solo en una línea que se sepa
+  libre y sin nada conectado): con la línea como entrada, escribir
   su bit de `RegData` en 0, pasarla a salida y medir el pin (¿sale en 0 o en
   1?). Responde D9 y dice si la aplicación puede pasar una línea a salida sin pulso escribiendo antes `RegData`. Restaurar `RegDir` y
   `RegData`.

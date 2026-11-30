@@ -1,12 +1,9 @@
 /*
- * Reference board I/O expanders: the SX1509B part of the example
- * application.
+ * Reference application: the SX1509B part.
  *
- * ideas.md says only that there are two of these chips on the bus; what
- * each line drives, and what the firmware writes to them today, is not
- * known (device/sx1509b/REGISTROS.md, questions P1 and P6). A line can be
- * an enable or a reset, so this part only reads: it writes no direction,
- * no level and no pull.
+ * What each line drives depends on the board. A line can be an enable or
+ * a reset, so this part only reads: it writes no direction, no level and
+ * no pull.
  */
 #include <stdio.h>
 

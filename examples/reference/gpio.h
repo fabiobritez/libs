@@ -1,6 +1,5 @@
 /*
- * Reference board I/O expanders: the SX1509B part of the example
- * application.
+ * Reference application: the SX1509B part.
  */
 #ifndef REFERENCE_GPIO_H
 #define REFERENCE_GPIO_H
@@ -15,7 +14,7 @@ int gpio_init(struct i2c *bus, struct sx1509b devs[GPIO_CHIPS]);
 /*
  * Prints the direction and the level of every line of gpio_lines. Only
  * reads, but reading the levels clears the pending interrupts of each
- * chip.
+ * chip, also for any other program that uses it.
  */
 int gpio_report(struct sx1509b devs[GPIO_CHIPS]);
 

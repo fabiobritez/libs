@@ -1,12 +1,11 @@
 /*
- * Reference board fans: the EMC2305 part of the example application.
+ * Reference application: the EMC2305 part.
  *
- * What the firmware does with this chip today (direct drive or the speed
- * algorithm, polarity, output type, watchdog) is not known
- * (device/emc2305/REGISTROS.md, questions P1 to P3). So this part only
- * reads, and writes nothing, not even in "configure": the chip runs with
- * what it has. It does not read the status registers either (0x24 to
- * 0x27): reading clears them, also for the firmware.
+ * How the chip is set up (direct drive or the speed algorithm, polarity,
+ * output type, watchdog) depends on the board. So this part only reads,
+ * and writes nothing, not even in "configure": the chip runs with what it
+ * has. It does not read the status registers either (0x24 to 0x27):
+ * reading clears them, also for any other program that uses the chip.
  */
 #include <stdio.h>
 

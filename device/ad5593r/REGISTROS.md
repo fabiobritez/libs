@@ -1271,11 +1271,8 @@ instancia y nada se deduce de `EN_REF`.
 
 ### 10.3 Preguntas para el dueño del proyecto
 
-P1, P2, P5, P7 y P11 se retiraron en la `0.2.0`: eran de una placa (el bus,
-la selección por `A0`, `/RESET` y las tensiones de alimentación, cómo
-configura y lee su firmware cada pin). Eso lo averigua en el firmware quien
-prueba en el laboratorio (`LEEME.md`, sección 8.2). Los demás números se
-conservan.
+P1, P2, P5, P7 y P11 se retiraron en la `0.2.0`: eran de una placa. Los
+demás números se conservan.
 
 - **P3. Referencia**: la librería recibe `vref` como parámetro y no escribe
   `EN_REF`. Con una referencia externa en el pin `V_REF`, `EN_REF` = 1 hace

@@ -1,25 +1,25 @@
 /*
- * Example application for the reference board.
+ * Reference application: how the libraries are used.
  *
  *   reference            reads: identifies the chips and prints the power
  *                        telemetry, the temperatures, the core supply
  *                        setpoints, the I/O expander lines, the fans and
  *                        the ADC channels. It writes no configuration.
- *   reference configure  WRITES the firmware configuration first (LTC2975
+ *   reference configure  WRITES the reference configuration first (LTC2975
  *                        limits and VOUT_COMMAND, TPS6287 VSET), then
  *                        reads as above. It writes nothing to the fans.
  *   reference analog     reads the three AD5593R, and nothing else.
  *
  * The read mode is not free of effects in two chips: reading the levels of
- * an SX1509B clears its pending interrupts, also for the firmware, and
- * reading a channel of the ADS7953 leaves that channel selected in the
- * chip.
+ * an SX1509B clears its pending interrupts, also for any other program
+ * that uses it, and reading a channel of the ADS7953 leaves that channel
+ * selected in the chip.
  *
  * The AD5593R are not read by default: the three answer at the same
- * address, and only one may be selected (by its A0 pin, which the FPGA
- * drives) while it is read. That selection is the application's, and it
- * is not written yet (analog.c says where it goes): until it is, "analog"
- * reads whichever chips answer together.
+ * address, and only one may be selected (by its A0 pin) while it is read.
+ * That selection is the application's, and it is not written yet
+ * (analog.c says where it goes): until it is, "analog" reads whichever
+ * chips answer together.
  *
  * It exists to show how the libraries are used and to check that they
  * link. Do not run "configure" on a board without the board owner's

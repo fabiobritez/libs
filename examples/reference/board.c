@@ -1,18 +1,16 @@
 /*
- * Reference board description. Read it next to the schematic.
+ * Reference application: the description of the board. Read it next to
+ * the schematic.
  *
- * These are reference values: every application sets its own. They start
- * from the firmware configuration (ideas.md section 6); only VOUT_MAX
- * differs.
+ * These are reference values: every application sets its own.
  * Several of the LTC2975 ones are outside what its datasheet specifies:
  * device/ltc297x/REGISTROS.md, section 8, lists each case.
  */
 #include "board.h"
 
 /*
- * Chip C: the firmware emulator uses 0x5E. 0x62 is what ideas.md lists;
- * ltc297x_check reports the address the chip derives from its ASEL pins
- * (REGISTROS.md question P1).
+ * The address comes from the ASEL pins: ltc297x_check reports the one the
+ * chip derives from them.
  */
 const struct pm_chip pm_chips[PM_CHIPS] = {
 	{ "LTC2975_A", 0x5c },
@@ -22,7 +20,7 @@ const struct pm_chip pm_chips[PM_CHIPS] = {
 
 /*
  * Channel to rail mapping: one supply set per chip, in this order. The net
- * names are placeholders built from the nominals of ideas.md: replace them,
+ * names are placeholders built from the nominals: replace them,
  * and check the channels, with the schematic.
  */
 const struct pm_rail pm_rails[PM_RAILS] = {
@@ -44,8 +42,7 @@ const struct pm_rail pm_rails[PM_RAILS] = {
  * REGISTROS.md section 8: the fast supervisor (OV and UV fault) is only
  * specified from 0.8 V, so the VDDC and VDDM fault limits and the VDDA12
  * UV fault have no specified accuracy; margins of +-35 % are wide.
- * VOUT_MAX equals the OV fault limit, so that no command goes above it
- * (the firmware had x1.8).
+ * VOUT_MAX equals the OV fault limit, so that no command goes above it.
  * POWER_GOOD_OFF only matters with pwrgd_off_uses_uv = 0 (section 8.5).
  */
 const struct pm_vout_factors pm_vout_factors = {
@@ -66,15 +63,14 @@ const struct pm_common pm_common = {
 	100.0f,	/* ot_fault_c */
 	95.0f,	/* ot_warn_c */
 	/*
-	 * The firmware lists one "UT -40 C". Read literally, it is
-	 * UT_FAULT_LIMIT, and UT_WARN_LIMIT keeps the chip's value (0 C from
-	 * the factory: a warning, and ALERTB, below 0 C). Question P4.
+	 * Only UT_FAULT_LIMIT: UT_WARN_LIMIT keeps the chip's value (0 C from
+	 * the factory: a warning, and ALERTB, below 0 C).
 	 */
 	-40.0f,	/* ut_fault_c */
 	/*
 	 * Thresholds are specified only from 4.5 V, and READ_IIN/READ_PIN
-	 * are only valid from 4.5 V: what VIN_SNS is connected to is
-	 * question P3. 3.1 V encodes to 3.1015625 V and 2.9 V to 2.8984375 V.
+	 * are only valid from 4.5 V on VIN_SNS (section 8). 3.1 V encodes
+	 * to 3.1015625 V and 2.9 V to 2.8984375 V.
 	 */
 	3.1f,	/* vin_on_v */
 	2.9f,	/* vin_off_v */
@@ -93,9 +89,8 @@ const struct th_point th_points[TH_POINTS] = {
 };
 
 /*
- * ideas.md section 6: VDDC of DSP0, DSP1 and DSP2, 0.55 V each. Which
- * address is which DSP comes from there too; the net names are
- * placeholders: check both with the schematic.
+ * One core supply per DSP, 0.55 V each. The addresses and the net names
+ * are placeholders: check both with the schematic.
  */
 const struct vc_rail vc_rails[VC_RAILS] = {
 	{ "VDDC_DSP0", 0x44, 0.55f },
@@ -111,7 +106,7 @@ const struct gpio_chip gpio_chips[GPIO_CHIPS] = {
 
 /*
  * Line to net. The names are placeholders: replace them with the ones of
- * the schematic, and drop the lines that go nowhere (DUDAS.md 13).
+ * the schematic, and drop the lines that go nowhere.
  */
 const struct gpio_line gpio_lines[GPIO_LINES] = {
 	{ "EXP0_IO0", 0, 0 }, { "EXP0_IO1", 0, 1 },
@@ -134,7 +129,7 @@ const struct gpio_line gpio_lines[GPIO_LINES] = {
 
 /*
  * The net names are placeholders: replace them, and check which chip is
- * which, with the schematic (DUDAS.md 14).
+ * which, with the schematic.
  */
 const struct an_chip an_chips[AN_CHIPS] = {
 	{ "AD5593R_A", { "AN_A_IO0", "AN_A_IO1", "AN_A_IO2", "AN_A_IO3",
@@ -146,9 +141,9 @@ const struct an_chip an_chips[AN_CHIPS] = {
 };
 
 /*
- * Not known: placeholders. Which channels have a fan, and how many poles
- * each one has, come from the firmware or the schematic: drop the channels
- * without a fan and set the poles. The names are placeholders too.
+ * Placeholders. Which channels have a fan, and how many poles each one
+ * has, come from the board: drop the channels without a fan and set the
+ * poles. The names are placeholders too.
  */
 const struct fan fans[FANS] = {
 	{ "FAN_1", 1, 2 },
@@ -160,7 +155,7 @@ const struct fan fans[FANS] = {
 
 /*
  * The nets and channels are placeholders: replace them, and check the
- * channels, with the schematic (DUDAS.md 15).
+ * channels, with the schematic.
  */
 const struct adc_input adc_inputs[ADC_INPUTS] = {
 	{ "ADC_IN0", 0 },

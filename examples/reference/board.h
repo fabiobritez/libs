@@ -1,7 +1,8 @@
 /*
- * Reference board: what is on the board, as the schematic shows it.
+ * Reference application: the board it runs on, as the schematic shows it.
+ * Reference values: replace them with those of the board.
  *
- * Everything that belongs to this board lives here and not in the
+ * Everything that belongs to the board lives here and not in the
  * libraries: which chip is on which bus and address, net names, nominals,
  * and limits as a fraction of the nominal. The drivers only see chips,
  * channels and volts. The net names are placeholders: replace them with
@@ -18,8 +19,8 @@
 #define I2C1_PATH "/dev/i2c-1"	/* TPS6287 x3, SX1509B x2, EMC2305 */
 
 /*
- * The bus of the three AD5593R is not known (DUDAS.md 14): this one is a
- * placeholder. Only the "analog" mode of main.c opens it, alone.
+ * The bus of the three AD5593R is a placeholder. Only the "analog" mode
+ * of main.c opens it, alone.
  */
 #define AN_I2C_PATH "/dev/i2c-1"
 
@@ -52,8 +53,7 @@ struct pm_rail {
 extern const struct pm_rail pm_rails[PM_RAILS];
 
 /*
- * Limits of every rail, as a fraction of its nominal (firmware
- * configuration, ideas.md section 6).
+ * Limits of every rail, as a fraction of its nominal.
  */
 struct pm_vout_factors {
 	float max;
@@ -128,8 +128,9 @@ extern const struct gpio_line gpio_lines[GPIO_LINES];
 
 /*
  * Analog I/O: three AD5593R on AN_I2C_PATH, all at AN_ADDR, told apart by
- * their A0 pins, which the FPGA drives (ideas.md section 5): the selected
- * one answers at AN_ADDR, the other two together at the other address.
+ * their A0 pins, as the datasheet allows: the selected one answers at
+ * AN_ADDR, the other two together at the other address. Driving A0 is the
+ * application's business.
  */
 #define AN_CHIPS 3
 #define AN_ADDR 0x10		/* the selected chip */
@@ -137,8 +138,7 @@ extern const struct gpio_line gpio_lines[GPIO_LINES];
 
 /*
  * The voltage on the VREF pin of every AD5593R: 2.5 V with the internal
- * reference, or the external one's. Not known (DUDAS.md 14): a
- * placeholder.
+ * reference, or the external one's. A placeholder.
  */
 #define AN_VREF_V 2.5f
 
@@ -150,7 +150,7 @@ struct an_chip {
 
 extern const struct an_chip an_chips[AN_CHIPS];
 
-/* Fans: one EMC2305 on I2C1_PATH (ideas.md section 6). */
+/* Fans: one EMC2305 on I2C1_PATH. */
 #define FAN_ADDR 0x4d
 
 /* One fan: its name, the EMC2305 channel that drives it, its poles. */
@@ -176,10 +176,9 @@ extern const struct adc_input adc_inputs[ADC_INPUTS];
 
 /*
  * The voltage at REFP, and the input range: 1 (0 to vref) or 2. The chip
- * reports neither; both are placeholders (DUDAS.md 15). The reference
- * comes from the schematic (2 to 3 V on REFP), the range from the
- * firmware (range 1 is the one at power-up, kept while nobody programs
- * another).
+ * reports neither; both are placeholders. The reference comes from the
+ * schematic (2 to 3 V on REFP); range 1 is the one at power-up, kept while
+ * nobody programs another.
  */
 #define ADC_VREF_V 2.5f
 #define ADC_RANGE 1u

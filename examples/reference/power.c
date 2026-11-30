@@ -1,10 +1,9 @@
 /*
- * Reference board power: the LTC2975 part of the example application.
+ * Reference application: the LTC2975 part.
  *
- * power_configure() writes what the firmware writes today to every
- * channel (ideas.md section 6), with the set_ functions; it reads only the
- * temperature limits, to keep UT_WARN_LIMIT, which the firmware does not
- * set.
+ * power_configure() writes the reference configuration of board.c to every
+ * channel, with the set_ functions; it reads only the temperature limits,
+ * to keep UT_WARN_LIMIT, which that configuration does not set.
  * On a channel that is on, new limits or a new VOUT_COMMAND can trip its
  * OV or UV protection: configure with the channels off. power_report()
  * only reads.
@@ -74,7 +73,7 @@ static int configure_rail(struct ltc297x *dev, const struct pm_rail *rail)
 	if (r)
 		return r;
 
-	/* UT_WARN_LIMIT is not in the firmware configuration: kept as it is. */
+	/* UT_WARN_LIMIT is not in board.c: kept as it is. */
 	r = ltc297x_get_temp_limits(dev, rail->channel, &tl);
 	if (r)
 		return r;

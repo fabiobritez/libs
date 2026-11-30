@@ -61,15 +61,12 @@ to GND, or connecting ADD to a grounded resistor." (p7). Tabla 17 (p46):
 - **La tabla está en la forma de 8 bits** (dirección desplazada, con R/W = 0).
   El datasheet no lo dice; es *deducción*: los ocho valores son pares, y la
   dirección de alerta también está escrita así ("alert response slave address
-  (19h)", p11, que es `0x0C` en 7 bits con R/W = 1). La placa lo confirma: el
-  chip responde en `0x1C` = `0x38` / 2, que corresponde a `ADD` a GND.
-- **Cuidado al leer la tabla como de 7 bits**: `0x3E` es, en 7 bits, la
-  dirección de un SX1509B en `i2c-1` de la placa de referencia (`ideas.md` §6), y `0x4D`
-  (7 bits, `ADD` con 6,81 kΩ) es la del EMC2305 en ese mismo bus. No hay
-  conflicto en la placa de referencia porque el MAX31730 está en `i2c-0`, pero una tabla de
-  direcciones mal convertida pondría al chip en `0x38`–`0x3E`.
+  (19h)", p11, que es `0x0C` en 7 bits con R/W = 1).
+- **Cuidado al leer la tabla como de 7 bits**: una tabla de direcciones mal
+  convertida pondría al chip en `0x38`–`0x3E`, direcciones que pueden ser de
+  otros chips del bus.
 - El dibujo de la aplicación típica (p1) muestra `ADD` con una resistencia a
-  GND. En la placa de referencia, por la dirección, `ADD` está a GND o con menos de 250 Ω.
+  GND.
 - Cambiar `ADD` con el chip encendido no cambia la dirección hasta el próximo
   encendido (*deducción* sobre "Sampled at power-up", p7). Si el bit `POR` de
   `0x13` vuelve a muestrear `ADD`: no especificado.
@@ -173,9 +170,9 @@ multibyte reads and writes (Figure 1)." (p9). Figura 1 (p10):
 
 - **Read word y write word del SMBus no se nombran**, pero una lectura de 2
   bytes es exactamente un multiple read byte de N = 2, y una escritura de 2
-  bytes un multiple write byte. Según `PENDIENTES.md`, una prueba en otra
-  placa (no la de referencia) informó que el chip responde a lecturas de byte
-  y de palabra; las salidas de esa prueba no están en el repositorio.
+  bytes un multiple write byte. Según `PENDIENTES.md`, una prueba en hardware
+  informó que el chip responde a lecturas de byte y de palabra; las salidas
+  de esa prueba no están en el repositorio.
 - **No hay block read ni block write** (con byte de cuenta), ni process call.
 - **No hay PEC**: el datasheet no lo menciona en ningún lado (no especificado).
   *Deducción* importante: como las escrituras de varios bytes autoincrementan
@@ -201,7 +198,7 @@ multibyte reads and writes (Figure 1)." (p9). Figura 1 (p10):
   transfers, provided that the correct register was previously selected by a
   read-byte instruction", y la figura 1 (p10): el receive byte lee "THE
   REGISTER COMMANDED BY THE LAST READ-BYTE OR WRITE-BYTE TRANSMISSION".
-  `i2c_check` lo confirma en la placa (receive byte después de leer `0x51`,
+  `i2c_check` lo confirma en hardware (receive byte después de leer `0x51`,
   M2).
 - Dónde queda el puntero después de una lectura o escritura **de varios
   bytes** (en el último registro tocado o en el siguiente): no especificado.
@@ -214,8 +211,8 @@ multibyte reads and writes (Figure 1)." (p9). Figura 1 (p10):
   transacción de **cualquier** maestro o programa. Si quedó en `0x32`, `0x33` o
   `0x36`, **borra ese estado**. El datasheet advierte algo parecido para
   sistemas multimaestro: "a second master could overwrite the register byte
-  without informing the first master" (p9). El firmware y una herramienta
-  sobre el mismo bus son, a estos efectos, dos maestros.
+  without informing the first master" (p9). Dos programas sobre el mismo bus
+  son, a estos efectos, dos maestros.
 
 ### Orden de bytes
 
@@ -297,9 +294,8 @@ read. If the second byte has not been read within a SMBus timeout period
     `0x33`), y al revés.
 - **Una lectura en `0x0C`** con el chip en modo interrupción y una alerta
   pendiente devuelve su dirección y **suelta `THERM`** (borra el latch). En
-  modo comparador (fábrica), no responde. En `i2c-0` de la placa de referencia también
-  están los LTC2975, que responden en `0x0C` (`device/ltc297x/REGISTROS.md`,
-  sección 1): una lectura ahí puede contestar cualquiera de ellos.
+  modo comparador (fábrica), no responde. Otro chip del bus con alerta SMBus
+  pendiente también puede contestar ahí: gana el de dirección más baja (p11).
 
 ### Durante una conversión
 
@@ -839,7 +835,7 @@ acceso dice R/W y "SRAM, Volatile" (D5).
 | Lectura de 2 bytes (palabra) desde `0x31` o desde `0x35` | Por el autoincremento lee también `0x32` o `0x36`, y lo borra. Es lo que hace una herramienta que lee todo por palabra | p9, p15 |
 | Read byte con PEC (lee un byte más) | El byte "de PEC" es el registro siguiente: desde `0x31` borra `0x32`; desde `0x32`, `0x33`; desde `0x35`, `0x36` | p9, p15 |
 | Cualquier read byte, write byte o send byte | Mueve el puntero: cambia lo que lee el próximo receive byte de cualquier otro programa | p9, p10 (figura 1) |
-| `0x0C` (ARA), receive byte | Solo en modo interrupción: el chip contesta con su dirección y suelta `THERM`. En `i2c-0` también contestan los LTC2975 | p11 |
+| `0x0C` (ARA), receive byte | Solo en modo interrupción: el chip contesta con su dirección y suelta `THERM`. Pueden contestar también otros chips del bus | p11 |
 
 ### 6.2 Escrituras que mueven el pin `THERM`
 
@@ -873,8 +869,8 @@ acceso dice R/W y "SRAM, Volatile" (D5).
 ### 6.4 Lo que una herramienta de depuración no debería hacer sin saberlo
 
 - **Volcar todos los registros** con una lectura secuencial, o leer `0x32`,
-  `0x33` o `0x36`: le "roba" las alarmas al firmware (las borra antes de que
-  el firmware las lea) y, en modo interrupción, suelta `THERM`.
+  `0x33` o `0x36`: le "roba" las alarmas a cualquier otro programa que las
+  lea (las borra antes) y, en modo interrupción, suelta `THERM`.
 - **Lecturas sueltas** (receive byte) sin haber fijado el registro en la misma
   secuencia, con el bus tomado.
 - **Leer `0x0C`**.
@@ -936,10 +932,8 @@ Validez de una temperatura remota (P3). Opciones:
 | `get/set_filter`, `get/set_beta_enable` | `0x18`, `0x19` | 2 | Bits solo para remotos |
 | `get/set_reference(ch)` | `0x40 + 2·ch` | 1 | Solo para la temperatura más alta |
 
-Lo que hace hoy el firmware con este chip (qué lee, qué configura, si usa
-`THERM`) no está en `ideas.md`: ver P8. Según `ideas.md` §3, la capa funcional
-se arma con lo que use el ejemplo de la placa de referencia; el resto queda en
-`read_value`/`write_value`.
+Según `ideas.md` §3, la capa funcional se arma con lo que use el ejemplo de
+referencia; el resto queda en `read_value`/`write_value`.
 
 ### Cómo armar las transacciones con `i2c`
 
@@ -1177,8 +1171,6 @@ número para no romper las referencias.
   `i2cdetect -r`". En el MAX31730 una lectura suelta puede borrar un registro
   de estado (sección 6.1). `i2c_check` ya lo evita leyendo `0x50` en `0x1C`;
   un `i2cdetect -r` a mano no.
-- **I8.** `ideas.md` §6 no dice qué hace el firmware con el MAX31730 (umbrales,
-  modo, uso de `THERM`), a diferencia de los LTC2975.
 - **I9.** `ideas.md` §3: "Tampoco duerme por su cuenta: cuando hay que esperar
   al chip, la espera vive en `pmbus` (`poll_byte`)". `ONE SHOT` requiere
   esperar hasta un ciclo de conversión, y este chip no usa `pmbus`. Si alguna
@@ -1186,40 +1178,30 @@ número para no romper las referencias.
 
 ### 9.3 Preguntas para el dueño
 
+I8 (sección 9.2), P8, P9, P10 y P11 eran sobre una placa o el firmware y se
+sacaron; sus números no se reutilizan.
+
 - **P1. Identificación**: ¿`init` acepta con `0x50` == `0x4D` solo, o exige
   también `0x51` == `0x01`? El datasheet se contradice sobre `0x51` (D1), y
   `0x4D` es un código de fabricante, no de modelo. Propuesta: exigir `0x4D`,
   guardar `0x51` en la instancia sin compararlo, y documentar que `init` no
   distingue este chip de otro del mismo fabricante en la misma dirección.
-- **P2. `EXTRANGE`**: ¿el firmware usa el formato extendido? Si nunca se usa,
-  ¿el driver puede negarse a cambiarlo desde la capa funcional? (`read_value`
+- **P2. `EXTRANGE`**: ¿el driver puede negarse a cambiar el formato desde la
+  capa funcional? (`read_value`
   y `write_value` leen `0x13` en cada llamada, sección 8: eso no depende de la
   respuesta.)
 - **P3. Falla de diodo en `read_temperature`**: ¿la función lee `0x36` (y
   borra los bits de los otros canales para todos los demás lectores) o
-  devuelve el valor crudo y la validez queda para `read_status`? ¿Qué hace el
-  firmware hoy con un canal sin diodo?
+  devuelve el valor crudo y la validez queda para `read_status`?
 - **P4. `read_status` borra**: `ideas.md` pide que "una función hace lo que dice
   su verbo". Una lectura que borra estado y, en modo interrupción, suelta
   `THERM`, ¿se llama `read_status` igual, con la advertencia en el
-  comentario? ¿El firmware usa modo interrupción? ¿A qué está conectado
-  `THERM` en la placa (FPGA, un corte de alimentación, nada)?
+  comentario?
 - **P5. Granularidad del descriptor**: ¿una entrada por valor (32, propuesta)
   o una por registro de byte (46)?
 - **P6.** (Resuelta: `raw` es `MSB << 8 | LSB`, sección 8.)
 - **P7.** (Resuelta: no hace falta cambiar decisiones de la sección 3; lo que
   queda abierto lo decide el orquestador al cerrar el contrato, sección 8.)
-- **P8. Uso actual del firmware**: ¿qué registros lee y escribe hoy el firmware
-  en el MAX31730? ¿Programa umbrales, máscara, modo, canales? ¿Los tres
-  remotos tienen diodo en la placa de referencia?
-- **P9. Canales sin usar**: si algún remoto no tiene diodo, el datasheet
-  recomienda enmascararlo en `0x34` al arrancar (p45). ¿Lo hace la aplicación?
-  (Es una escritura; `init` no la hace.)
-- **P10. `THERM` y `ALERTB` en el mismo bus**: ¿`THERM` del MAX31730 comparte
-  línea con `ALERTB` de los LTC2975? Importa si alguna vez se usa ARA.
-- **P11. Dirección en la placa de prueba**: ¿en qué dirección está el MAX31730
-  en la placa donde se corren las pruebas (que no es la de referencia)?
-  ¿También `0x1C`?
 - **P12. Herramienta**: ¿la herramienta (`board_debug`) puede hacer lecturas
   de palabra o con PEC sobre direcciones arbitrarias de este chip? Una palabra
   desde `0x31` o `0x35`, o un read byte con PEC desde `0x31`, `0x32` o `0x35`,
@@ -1228,11 +1210,12 @@ número para no romper las referencias.
 
 ### 9.4 Qué conviene medir en la placa
 
-Todo con lecturas, salvo donde se dice. Con el firmware detenido.
+Todo con lecturas, salvo donde se dice. Sin otro programa usando el chip
+(por ejemplo, con el firmware detenido).
 
 - **M1.** `0x50` y `0x51`: ¿`0x4D` y `0x01` o `0x00`? (D1). Ya lo informa
-  `i2c_check` en `i2c_0.txt`: la prueba se corrió en otra placa y su resultado
-  se informó, pero las salidas no están en el repositorio.
+  `i2c_check`: la prueba se corrió en hardware y su resultado se informó,
+  pero las salidas no están en el repositorio.
 - **M2.** Confirmación de D25: un receive byte después de un read byte de
   `0x51` tiene que dar lo mismo que `0x51`. Ya lo hace `i2c_check`
   (`receive byte after revision`).
@@ -1242,7 +1225,7 @@ Todo con lecturas, salvo donde se dice. Con el firmware detenido.
   `i2c_xfer`: temperaturas plausibles con MSB primero. Comparar con el mismo
   dato por dos read byte separados.
 - **M5.** `0x13`, `0x12`, `0x14`–`0x19`, `0x20`–`0x31`, `0x34`, `0x35`,
-  `0x40`–`0x47`: la configuración que dejó el firmware (sin efecto al leer).
+  `0x40`–`0x47`: la configuración vigente (sin efecto al leer).
   ¿`EXTRANGE`? ¿modo? ¿máscara?
 - **M6.** `0x36`, dos veces con más de 400 ms entre las dos: ¿qué canales tienen
   falla de diodo, y vuelve a marcarse? (Se borra al leer, pero con el firmware
@@ -1253,7 +1236,7 @@ Todo con lecturas, salvo donde se dice. Con el firmware detenido.
   cruzado?
 - **M8.** Período de actualización: leer una temperatura cada 20 ms durante
   unos segundos y ver cada cuánto cambia (estimación del ciclo, sección 2).
-- **M9.** Si `THERM` se puede ver (un pin de la FPGA, un LED, un osciloscopio):
+- **M9.** Si `THERM` se puede ver (un LED, un osciloscopio):
   su nivel antes y después de M7.
 - **M10.** Primera escritura (con acuerdo): una referencia, por ejemplo
   `0x46`/`0x47` (Remote 3 Reference Temperature), que solo afecta `0x10`/`0x11`

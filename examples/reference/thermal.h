@@ -1,6 +1,5 @@
 /*
- * Reference board temperatures: the MAX31730 part of the example
- * application.
+ * Reference application: the MAX31730 part.
  */
 #ifndef REFERENCE_THERMAL_H
 #define REFERENCE_THERMAL_H

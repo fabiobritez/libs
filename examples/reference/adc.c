@@ -1,10 +1,9 @@
 /*
- * Reference board analog inputs: the ADS7953 part of the example
- * application.
+ * Reference application: the ADS7953 part.
  *
- * Like the firmware, it reads one channel at a time in manual mode, three
- * frames per channel. It never programs the chip: the range it converts
- * with is the one the board is known to use, not one it sets.
+ * It reads one channel at a time in manual mode, three frames per channel.
+ * It never programs the chip: the range it converts with is ADC_RANGE of
+ * board.h, not one it sets.
  */
 #include <stdio.h>
 

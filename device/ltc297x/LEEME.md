@@ -125,8 +125,7 @@ Reglas del contrato:
 `_REG_FMT_MASK`, los códigos `0x40` a `0xF0` quedan libres para formatos
 propios de cada chip. Un registro con `CONTEXT` lleva el formato con que lo
 convierte `read_value` (acá `FMT_SCALED`). El contrato se revisa con cada
-chip nuevo hasta que el firmware adopte las librerías (`ideas.md`, sección
-3); un chip SPI ya entró (`ads7953`, con `init(dev, bus)` y sin niveles); queda
+chip nuevo; un chip SPI ya entró (`ads7953`, con `init(dev, bus)` y sin niveles); queda
 por definir la forma de un chip MMIO.
 
 Lo que la parte que corre de `test/contract.c` prueba de verdad: punteros
@@ -268,7 +267,7 @@ r = ltc297x_read_value(&dev, reg, 2, &v);   /* -ENODATA: sin muestras */
 - Decodificar L11 y L16 es exacto. **Codificar redondea al más cercano** (lo
   hace `pmbus`): un límite se puede mover hasta medio LSB, a veces hacia el
   lado menos conservador. `VIN_ON` = 3,1 V queda en 3,1015625 V y
-  `VIN_OFF` = 2,9 V en 2,8984375 V (`REGISTROS.md`, sección 8.7).
+  `VIN_OFF` = 2,9 V en 2,8984375 V (`REGISTROS.md`, sección 8, punto 7).
 - Un pico o mínimo sin muestras da **`-ENODATA`**: `0x7C00` en los `*_PEAK`
   L11, `0x7BFF` en los `*_MIN` L11 y `0xFFFF` en `MFR_VOUT_MIN` (los valores
   tras un reinicio, sección 6.3). `MFR_VOUT_PEAK` = `0xF800` se decodifica
@@ -301,17 +300,15 @@ cambia solo si todo salió bien.
 Habla de canales, voltios, milisegundos y grados, nunca de la placa. Cada
 función toma el bus durante toda la secuencia, da las mismas garantías que la
 capa de registros y escribe `PAGE` una sola vez. `channel` va de 0 a
-`dev.channels − 1`. Las funciones son las que necesita
-[`examples/reference/`](../../examples/reference/) para reproducir la
-configuración del firmware (`ideas.md`, sección 6), más la telemetría de un
-canal y la entrada:
+`dev.channels − 1`. Cada función lee o escribe un grupo de límites del
+datasheet, más la telemetría de un canal y la entrada:
 
-| Función | Registros | Por qué |
+| Función | Registros | Qué es |
 |---|---|---|
-| `get_vout` / `set_vout` | `VOUT_COMMAND`, `VOUT_MAX`, OV/UV fault y warn, margin high/low, `POWER_GOOD_ON/OFF` | Los diez valores de tensión del firmware, en función del nominal |
-| `get_ton` / `set_ton` | `TON_RISE`, `TON_MAX_FAULT_LIMIT` | 20 y 30 ms del firmware |
-| `get_temp_limits` / `set_temp_limits` | `OT_FAULT`, `OT_WARN`, `UT_WARN`, `UT_FAULT` | 100, 95 y −40 °C del firmware; `UT_WARN` está porque `set` escribe el grupo entero |
-| `get_vin` / `set_vin` | `VIN_ON`, `VIN_OFF` (del chip, no del canal) | 3,1 y 2,9 V del firmware |
+| `get_vout` / `set_vout` | `VOUT_COMMAND`, `VOUT_MAX`, OV/UV fault y warn, margin high/low, `POWER_GOOD_ON/OFF` | Las diez tensiones L16 de un canal |
+| `get_ton` / `set_ton` | `TON_RISE`, `TON_MAX_FAULT_LIMIT` | Rampa de encendido y su límite de falla |
+| `get_temp_limits` / `set_temp_limits` | `OT_FAULT`, `OT_WARN`, `UT_WARN`, `UT_FAULT` | Los cuatro límites de temperatura del canal |
+| `get_vin` / `set_vin` | `VIN_ON`, `VIN_OFF` (del chip, no del canal) | Umbrales de la entrada |
 | `read_telemetry` | `READ_VOUT`, `READ_IOUT`, `READ_TEMPERATURE_1`, `READ_POUT` | Telemetría de un canal con una sola escritura de `PAGE` |
 | `read_input` | `READ_VIN`, `READ_IIN`, `READ_PIN` | La entrada. En el LTC2972 escribe `PAGE` = 0 una vez |
 
@@ -364,10 +361,9 @@ prueba si una llamada se cuelga en ese bus falso.
   comandos propios).
 - `reg_find`/`reg_at`, también con índices y nombres que no existen.
 - `decode`/`encode` contra los ejemplos y valores de fábrica del datasheet,
-  los 40 códigos de tensión y los 7 de L11 de la sección 8 de `REGISTROS.md`
-  (calculados como el ejemplo: nominal por factor, en `float`), los 65536
-  códigos de cada formato ida y vuelta, los formatos escalados, `CONTEXT`,
-  `-ENODATA`.
+  40 códigos de tensión (cuatro tensiones por diez factores, calculados en
+  `float`) y 7 de L11 calculados a mano, los 65536 códigos de cada formato
+  ida y vuelta, los formatos escalados, `CONTEXT`, `-ENODATA`.
 - Todas las funciones con una instancia en cero, con otro `magic`, incoherente
   y `NULL`: `-EINVAL`. Todos los errores de argumentos de la sección 3 y de
   la capa funcional, con las salidas sin cambio.
@@ -425,10 +421,9 @@ las pruebas sin bus (vectores y argumentos), el programa **no abre el bus**.
    (`PRUEBA_EN_PLACA.md`, sección 4). Esta prueba usa el bus I2C como el
    firmware.
 3. Preguntar a la persona responsable **en qué bus y en qué direcciones están
-   los LTC2975/LTC2972 de esta placa**. Por defecto el programa usa el bus 0
-   y las direcciones `0x5C`, `0x5F`, `0x62` y `0x5E` (las de la placa de
-   referencia). Si la placa es otra, se pasan con `-b N` y un `-a XX` por
-   chip (hex, sin `0x`). No inventar direcciones (`docs/LAB.md`, regla 5).
+   los LTC2975/LTC2972 de esta placa**. Los valores por defecto del programa
+   son el bus 0 y las direcciones `0x5C`, `0x5F`, `0x62` y `0x5E`; según la
+   placa, se cambian con `-b N` y un `-a XX` por chip (hex, sin `0x`). No inventar direcciones (`docs/LAB.md`, regla 5).
    En los comandos de abajo, `OPC` son esas opciones: vacío con los valores
    por defecto, o por ejemplo `-b 1 -a 5c -a 5d`.
 
@@ -513,8 +508,8 @@ Chip at 0x5C
 
 (50 registros en un LTC2975, 45 en un LTC2972.)
 
-Y al final (una línea `SUMMARY addr=` por dirección; la de `0x5E` o la de
-`0x62` sale `state=absent` en la placa de referencia):
+Y al final (una línea `SUMMARY addr=` por dirección; las direcciones donde
+no hay chip salen `state=absent`):
 
 ```
 SUMMARY addr=0x5C state=ok model=LTC2975 special_id=0x0226 init_reads=4 init_writes=0 read_only_writes=0 asel_addr=0x5C pec_en=0 long_timeout=1 wp_pin=0 write_protect=0x00 busy=0 level=read_only paged=skipped page_restored=n/a userdata=skipped set=skipped failed=0
@@ -538,7 +533,7 @@ valer otra cosa: son datos del chip, no fallas.
 | `RESULT: FAIL (nothing tested: cannot open /dev/i2c-N ...)` | El adaptador no se abrió: ver la línea `i2c_open:` (`-EBUSY`: ¿el firmware sigue corriendo?; `-EACCES`: falta ser root). Parar e informar |
 | `RESULT: FAIL (nothing tested: no LTC2975 or LTC2972 found ...)` | Ningún chip respondió como LTC297x. Mirar los `SUMMARY`; parar e informar |
 | `state=absent` en todas las direcciones | ¿Bus o direcciones equivocados? Parar y preguntar; no probar otras direcciones por cuenta propia |
-| `state=absent` en una sola (`0x5E` o `0x62`) | Normal en la placa de referencia: el tercer chip está en una de las dos |
+| `state=absent` en algunas | El programa prueba todas sus direcciones (por defecto, `0x5C`, `0x5F`, `0x62` y `0x5E`); la que no contesta sale `state=absent`. Anotar. Con `-a` se pasan solo las de la placa |
 | `state=busy` o `busy=` mayor que 0 | El chip estaba ocupado: ¿el firmware sigue corriendo? Parar e informar |
 | `state=not_ltc297x` | En esa dirección hay otro chip (se imprimen los bytes crudos). Anotar; no es una falla del programa |
 | `init: no write on the bus ...` FAIL, `init_writes=` mayor que 0, o `read-only part: no write on the bus ...` FAIL | **Grave**: la librería escribió en el modo de solo lectura. Parar, no correr ningún otro paso, avisar a la persona responsable y traer la salida |
@@ -585,14 +580,13 @@ registros, y por canal:
 ```
     channel 0, functional layer
       get_vout: 0
-      command 0.550049, max 0.98999, ov fault 0.77002, ...
+      command <V>, max <V>, ov fault <V>, ...
   channel 0: get_vout equals read_value                          ok
   ...
   channel 0: read_telemetry: wait, one PAGE write, four reads    ok
 ```
 
-`command` debería ser el nominal del canal (0,55, 0,75, 1,2 o 1,8 V en la
-placa de referencia). Al final de cada chip:
+`command` es la tensión programada del canal. Al final de cada chip:
 
 ```
   threads: each read right after its wait and its own PAGE       ok
@@ -605,14 +599,14 @@ y `SUMMARY addr=0x.. state=ok ... level=page paged=tested page_restored=yes ... 
 
 | Qué se ve | Qué hacer |
 |---|---|
-| `VOUT_COMMAND is not different on every page` | Dos canales con el mismo nominal. No es falla; anotar |
+| `VOUT_COMMAND is not different on every page` | Dos canales con la misma tensión programada. No es falla; anotar |
 | `threads: every value is the one of its own page` o `... right after its wait and its own PAGE` FAIL | **Grave**: un hilo leyó otra página. Parar e informar |
 | `WARNING: PAGE of 0x.. NOT restored (was 0x..)` o `page_restored=NO` | Avisar a la persona responsable **antes de arrancar el firmware**, con la dirección y el valor del aviso. No restaurarlo a mano |
 | `RESULT: FAIL (interrupted, ...)` | Se cortó con una señal: mirar que diga `PAGE restored ... ok` |
 | Cualquier otro `FAIL` | Parar e informar |
 
 **El dato que importa:** los valores de cada página y de cada canal: son la
-configuración que el firmware dejó programada en cada chip.
+configuración que tiene programada cada chip.
 
 ### 7.6 Paso 3: `USER_DATA_04` (con acuerdo)
 
@@ -694,8 +688,8 @@ tail -n 12 ltc_s.txt
 
 ```
     channel 0, set_vout
-      VOUT_MAX                     0x1FAE = 0.98999 V
-      VOUT_COMMAND                 0x119A = 0.550049 V
+      VOUT_MAX                     0x.... = ... V
+      VOUT_COMMAND                 0x.... = ... V
       ...
   set_vout: same codes written back                              ok
   set_vout: no write frame with another value                    ok
@@ -737,7 +731,7 @@ corrieron y por qué.
 
 Lo que el proyecto necesita de esta prueba (`REGISTROS.md`, sección 10.4):
 `MFR_SPECIAL_ID` completo de cada chip (M1), `MFR_CONFIG_ALL` (`pec_en`,
-timeout, M3), la dirección real del tercer chip según `asel_addr` (P1, M4),
+timeout, M3), la dirección según `asel_addr` (M4),
 `WRITE_PROTECT` y el pin WP (M5), `MFR_FAULT_LOG_STATUS` (M9), y con `-p`
 los límites de cada canal (M12) y los picos y mínimos, `MFR_VOUT_PEAK`
 incluido (M2).

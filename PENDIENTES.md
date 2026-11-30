@@ -95,10 +95,6 @@ La guía completa, con el orden y los comandos, está en
 - **TPS6287**: `i2c_check` hace una lectura suelta en `0x45`, que es una
   dirección posible del chip; si hubiera uno ahí podría borrarle el estado.
 
-- **LTC2975**: las preguntas sobre la configuración del firmware y las
-  discrepancias con `ideas.md` están en la sección 10 de
-  [`device/ltc297x/REGISTROS.md`](device/ltc297x/REGISTROS.md). Hay que
-  responderlas antes de escribir la capa funcional.
 - **LTC2972**: la sección 11 de esa tabla tiene sus diferencias con el
   LTC2975, sacadas del datasheet oficial. El datasheet se contradice en siete
   lugares (valores por defecto, paginado, dos códigos): se resuelven midiendo

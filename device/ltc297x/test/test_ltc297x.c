@@ -607,7 +607,7 @@ static const struct vec l11_vecs[] = {
 	{ 0xca80, 5.0f }, { 0xb400, -1.0f }, { 0xea08, 65.0f },
 	{ 0xe3c0, 60.0f }, { 0xcd80, -5.0f }, { 0xf320, 200.0f },
 	{ 0xfb20, 400.0f }, { 0xeb20, 100.0f }, { 0xc200, 2.0f },
-	/* Section 8: the firmware's times, temperatures and VIN. */
+	/* Times and temperatures, round values that encode exactly. */
 	{ 0xda80, 20.0f }, { 0xdbc0, 30.0f }, { 0xeaf8, 95.0f },
 	{ 0xe580, -40.0f },
 };
@@ -672,10 +672,12 @@ static int near_vecs(const struct ltc297x *d, const char *name,
 }
 
 /*
- * REGISTROS.md section 8: the firmware's limits, computed as the example
- * application computes them (nominal times factor, in float).
+ * L16 encoding vectors: four voltages times ten factors, computed in float.
+ * The expected codes follow the rounding rule of REGISTROS.md section 8
+ * (nearest, ties to even), checked there against a datasheet value
+ * (1.05 V -> 0x219A, p25).
  */
-static const float nominals[4] = { 0.55f, 0.75f, 1.2f, 1.8f };
+static const float volts[4] = { 0.55f, 0.75f, 1.2f, 1.8f };
 static const float factors[10] = {
 	1.0f, 1.40f, 1.37f, 0.63f, 0.60f, 1.35f, 0.65f, 0.96f, 0.94f, 1.8f
 };
@@ -684,7 +686,7 @@ static const char *const factor_regs[10] = {
 	"VOUT_UV_WARN_LIMIT", "VOUT_UV_FAULT_LIMIT", "VOUT_MARGIN_HIGH",
 	"VOUT_MARGIN_LOW", "POWER_GOOD_ON", "POWER_GOOD_OFF", "VOUT_MAX",
 };
-static const uint16_t section8[4][10] = {
+static const uint16_t l16_codes[4][10] = {
 	{ 0x119a, 0x18a4, 0x181d, 0x0b17, 0x0a8f, 0x17c3, 0x0b71, 0x10e5, 0x108b, 0x1fae },
 	{ 0x1800, 0x219a, 0x20e1, 0x0f1f, 0x0e66, 0x2066, 0x0f9a, 0x170a, 0x168f, 0x2b33 },
 	{ 0x2666, 0x35c3, 0x349c, 0x1831, 0x170a, 0x33d7, 0x18f6, 0x24dd, 0x2419, 0x451f },
@@ -703,7 +705,7 @@ static void test_values(unsigned model)
 
 	fake_dev(&d, model);
 	printf("\nValues, LTC%u\n", model);
-	check("L11 datasheet and section 8 vectors (VIN_ON)",
+	check("L11 vectors (VIN_ON)",
 	      value_vecs(&d, "VIN_ON", l11_vecs, N(l11_vecs)));
 	check("L11 limits that round: 3.1 -> 0xC31A, 2.9 -> 0xC2E6",
 	      near_vecs(&d, "VIN_OFF", l11_near, N(l11_near), 1.0f / 256));
@@ -716,15 +718,15 @@ static void test_values(unsigned model)
 	for (i = 0; i < 4; i++)
 		for (j = 0; j < 10; j++) {
 			r = reg(&d, factor_regs[j]);
-			if (!r || ltc297x_encode(&d, r, nominals[i] * factors[j],
-						 &raw) || raw != section8[i][j]) {
-				printf("    %g V x %g: 0x%04X, REGISTROS.md 0x%04X\n",
-				       (double)nominals[i], (double)factors[j],
-				       (unsigned)raw, section8[i][j]);
+			if (!r || ltc297x_encode(&d, r, volts[i] * factors[j],
+						 &raw) || raw != l16_codes[i][j]) {
+				printf("    %g V x %g: 0x%04X, expected 0x%04X\n",
+				       (double)volts[i], (double)factors[j],
+				       (unsigned)raw, l16_codes[i][j]);
 				ok = 0;
 			}
 		}
-	check("section 8: the 40 voltage codes of the firmware", ok);
+	check("L16 vectors: 40 voltage codes", ok);
 
 	/* Every code of every physical format: decode, encode, same code. */
 	{

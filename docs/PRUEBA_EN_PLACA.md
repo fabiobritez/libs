@@ -355,8 +355,8 @@ RESULT: PASS (0 failed)
 exit=0
 ```
 
-Qué se espera en cada bus, según la tabla de la placa de referencia (no
-medida):
+Qué se espera en cada bus, según la tabla de referencia del programa (no
+medida; cada placa tiene la suya):
 
 | Bus | Adaptador | `nack_errno` esperado | Chips esperados |
 |---|---|---|---|
@@ -689,8 +689,8 @@ después del último dato, en `after the data:`) y `max 4 (less)`.
   `MFR_*_MIN` del chip) o con un ciclo de alimentación del chip. Ningún
   programa de esta guía hace ninguna de las dos cosas.
 - Se corre con acuerdo del responsable, **una vez, sobre un solo bus**,
-  sabiendo quién y cómo va a borrar la marca. En la placa de referencia, el
-  bus 0:
+  sabiendo quién y cómo va a borrar la marca. Con los valores de referencia,
+  el bus 0:
 
   ```sh
   ./i2c_check$S -b 0 -o > i2c_0_o.txt 2>&1; echo "exit=$?" >> i2c_0_o.txt

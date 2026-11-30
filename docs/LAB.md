@@ -34,11 +34,12 @@ resultados.
 ## Qué se prueba y en qué placa
 
 Las librerías no saben nada de las placas: qué chip hay en cada una, en qué
-bus y dirección, y cómo está configurado, lo sabe el firmware. Las guías de
-este repositorio traen como valores por defecto los de una placa de
-referencia, que puede no ser la que está en el banco. Por eso, **antes de
-probar una librería de dispositivo, quien corre las pruebas busca en el
-código del firmware** (y en sus headers de hardware):
+bus y dirección, y cómo está configurado, lo sabe el firmware. Unas placas
+tienen un chip y otras otro, así que qué se prueba depende de la placa. Los
+programas y las guías traen valores por defecto de referencia, que no son los
+de ninguna placa en particular: se cambian con las opciones de cada programa.
+Por eso, **antes de probar una librería de dispositivo, quien corre las
+pruebas busca en el código del firmware** (y en sus headers de hardware):
 
 1. Qué placas de las disponibles en el laboratorio tienen ese chip.
 2. En qué bus y dirección está en cada una (o en qué nodo `spidev`), y si

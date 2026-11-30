@@ -197,7 +197,7 @@ int tps6287_set_vout(struct tps6287 *dev, float v);
 /*
  * read_status: STATUS, TPS6287_STATUS_* bits: the events since the last
  * read. Reading clears every bit whose condition is over, also for any
- * other reader (the firmware).
+ * other reader.
  */
 int tps6287_read_status(struct tps6287 *dev, unsigned *status);
 

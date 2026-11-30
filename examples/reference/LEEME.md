@@ -1,14 +1,17 @@
 # `examples/reference`: aplicación de ejemplo
 
-Cómo usa una aplicación las librerías en la placa de referencia. No es una
-librería: no se versiona como API y no entra en los paquetes.
+Una aplicación de referencia: muestra cómo se usan las librerías, con
+valores de referencia que cada aplicación reemplaza por los de su placa. No
+describe ninguna placa en particular. No es una librería: no se versiona
+como API y no entra en los paquetes.
 
 ## Archivos
 
-- `board.h`, `board.c`: la descripción de la placa, para leer al lado del
-  esquemático. Qué bus usa cada chip y en qué dirección está, qué red maneja
-  cada canal del LTC2975 y su nominal, los límites del firmware como
-  fracción del nominal (`ideas.md`, sección 6), qué mide cada canal del
+- `board.h`, `board.c`: la descripción de la placa de quien usa el ejemplo,
+  para leer al lado del esquemático; son valores de referencia, a
+  reemplazar. Qué bus usa cada chip y en qué dirección está, qué red maneja
+  cada canal del LTC2975 y su nominal, los límites como fracción del
+  nominal, qué mide cada canal del
   MAX31730, la tensión nominal de cada TPS6287, la red de cada línea de los
   SX1509B y de cada pin de los AD5593R, los canales, la referencia y el
   rango del ADS7953, y qué canal del EMC2305 maneja cada ventilador y con
@@ -16,17 +19,15 @@ librería: no se versiona como API y no entra en los paquetes.
   vive acá; los drivers solo ven chips, canales y voltios. Los nombres de
   red son marcadores a reemplazar con los del esquemático, y el mapeo de
   canales y direcciones hay que confirmarlo con él. El bus de los AD5593R y
-  las referencias y el rango de los conversores también son marcadores
-  (`DUDAS.md`, 14 y 15). Los canales con ventilador del EMC2305 y sus
-  polos no se saben: son marcadores.
-- `power.h`, `power.c`: los tres LTC2975. Configura cada canal como lo hace
-  hoy el firmware, con las funciones `set_` de `ltc297x` (lee antes los
-  límites de temperatura para conservar `UT_WARN_LIMIT`, que el firmware no
-  escribe), e imprime la entrada y la telemetría de cada riel.
-- `thermal.h`, `thermal.c`: el MAX31730. Solo lee: no se sabe qué configura
-  hoy el firmware en este chip (`device/max31730/REGISTROS.md`, P8 y P9).
-  Imprime las cuatro temperaturas, o «diode fault» en un canal remoto con
-  falla de diodo.
+  las referencias y el rango de los conversores también son marcadores, y
+  lo mismo los canales con ventilador del EMC2305 y sus polos.
+- `power.h`, `power.c`: los tres LTC2975. Escribe en cada canal la
+  configuración de referencia, con las funciones `set_` de `ltc297x` (lee
+  antes los límites de temperatura para conservar `UT_WARN_LIMIT`, que esa
+  configuración no fija), e imprime la entrada y la telemetría de cada riel.
+- `thermal.h`, `thermal.c`: el MAX31730. Solo lee: límites, THERM y modo
+  dependen de la placa. Imprime las cuatro temperaturas, o «diode fault»
+  en un canal remoto con falla de diodo.
 - `vcore.h`, `vcore.c`: los tres TPS6287. Deja cada regulador en su nominal
   con `tps6287_set_vout`, sin tocar rango, rampa ni enable, e imprime la
   tensión pedida a cada uno (no es una medición: el chip no mide).
@@ -34,14 +35,13 @@ librería: no se versiona como API y no entra en los paquetes.
   el nivel de cada línea. No escriben dirección, nivel ni pull, porque una
   línea puede ser un enable o un reset.
 - `analog.h`, `analog.c`: un AD5593R ya seleccionado. Lo identifica,
-  imprime la función de cada pin como la dejó el firmware y lee las
+  imprime la función de cada pin tal como está configurado y lee las
   entradas analógicas. La única escritura es `ADC_SEQ`, para convertir.
 - `adc.h`, `adc.c`: el ADS7953 (SPI). Lee cada canal en modo manual y lo
   imprime en voltios, en el pin. No programa el chip.
-- `fans.h`, `fans.c`: el EMC2305. Solo lee: no se sabe qué configura hoy
-  el firmware en este chip (`device/emc2305/REGISTROS.md`, P1 a P3).
-  Imprime el drive (%) y las RPM de cada ventilador de `board.c`. No lee
-  los registros de estado, que se borran al leerse.
+- `fans.h`, `fans.c`: el EMC2305. Solo lee: cómo se maneja cada ventilador
+  depende de la placa. Imprime el drive (%) y las RPM de cada ventilador
+  de `board.c`. No lee los registros de estado, que se borran al leerse.
 - `main.c`: abre cada bus I2C y el nodo SPI una sola vez (`/dev/i2c-0` para
   los LTC2975 y el MAX31730, `/dev/i2c-1` para los TPS6287, los SX1509B y el EMC2305,
   `/dev/spidev2.0` para el ADS7953) y le pasa el handle a cada parte.
@@ -52,15 +52,15 @@ librería: no se versiona como API y no entra en los paquetes.
   temperaturas, tensiones de núcleo, las líneas de los expansores, los
   ventiladores y los canales del ADC. **No escribe configuración**, pero tiene dos efectos:
   leer el nivel de las líneas de un SX1509B le borra las interrupciones
-  pendientes (también para el firmware), y leer un canal del ADS7953 deja
-  ese canal seleccionado en el chip.
-- `reference configure`: **escribe** la configuración (límites y
+  pendientes (también para cualquier otro programa que use el chip), y
+  leer un canal del ADS7953 deja ese canal seleccionado en el chip.
+- `reference configure`: **escribe** la configuración de referencia (límites y
   `VOUT_COMMAND` de los LTC2975, `VSET` de los TPS6287) y después lee como
   el modo anterior. Al EMC2305 no le escribe nada.
 - `reference analog`: solo los tres AD5593R. No corre por defecto porque
   los tres responden en la misma dirección y la selección de cada uno (el
-  pin `A0`, que maneja la FPGA) es de la aplicación y todavía no está
-  escrita: hasta entonces lee los chips que respondan juntos.
+  pin `A0`) es de la aplicación y todavía no está escrita: hasta entonces
+  lee los chips que respondan juntos.
 
 La primera línea de la salida dice en qué modo corre. Cada parte imprime
 lo suyo o `FAILED` (un bus que no abre, un chip que no responde), y el
@@ -74,15 +74,15 @@ programa sigue con la siguiente; sale con 1 si alguna falló.
   pueden dispararle la protección de sobre o subtensión y apagarlo:
   configurar con los canales apagados. En el TPS6287 la salida sigue con la
   rampa, y el cambio puede bajar el pin PG un instante.
-- La configuración del LTC2975 se reproduce tal como está, aunque varios
-  valores quedan fuera de lo que especifica el datasheet:
-  `device/ltc297x/REGISTROS.md`, secciones 8 y 10 (preguntas P1 a P4), y
-  los comentarios de `board.c`.
+- Varios valores de referencia del LTC2975 quedan fuera de lo que
+  especifica el datasheet: `device/ltc297x/REGISTROS.md`, sección 8, y los
+  comentarios de `board.c`. `VOUT_MAX` es igual a la falla de sobretensión,
+  para que ningún comando la supere.
 - Las RPM salen de los polos de `board.c`, que son marcadores: con otros
   polos el número está mal. 0 RPM es la cuenta máxima del tacómetro: un
   ventilador parado, uno más lento que el rango o un canal sin ventilador.
 - Una temperatura remota vale solo si la lectura anterior de Diode Fault
-  Status (de este programa o del firmware) fue hace al menos un ciclo de
+  Status (de este programa o de cualquier otro) fue hace al menos un ciclo de
   conversión (350 ms), y nunca antes de la primera conversión. Leer ese
   registro lo borra para todos los que leen el chip.
 

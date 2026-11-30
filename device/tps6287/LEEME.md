@@ -95,10 +95,8 @@ if (!r)
 	r = tps6287_get_vout(&dev, &v);     /* la tensión pedida, no una medición */
 ```
 
-El uso completo está en
-[`examples/reference/vcore.c`](../../examples/reference/vcore.c); las tres
-direcciones y la tensión nominal de cada regulador de la placa de
-referencia, en [`examples/reference/board.c`](../../examples/reference/board.c).
+Un uso completo está en
+[`examples/reference/vcore.c`](../../examples/reference/vcore.c).
 
 ## 3. Capa de registros
 
@@ -184,10 +182,8 @@ los bits reservados daría `-ENODEV`.
 
 ## 6. Capa funcional
 
-Las funciones que necesita
-[`examples/reference/vcore.c`](../../examples/reference/vcore.c) para
-reproducir lo que el firmware hace hoy (dejar cada regulador en su tensión
-nominal), y la lectura del estado:
+Fijar y leer la tensión pedida (`VSET`, con el rango de `CONTROL2`), y leer
+el estado:
 
 | Función | Transacciones |
 |---|---|
@@ -206,7 +202,7 @@ nominal), y la lectura del estado:
   - el cambio puede bajar el pin PG un instante (con `PGBLNKDVS` = 0, el
     valor de fábrica). Qué se hace con eso es asunto de la aplicación.
 - `read_status` lleva `read_` porque devuelve eventos: **borra** los bits
-  cuya condición ya pasó, también para cualquier otro lector (el firmware).
+  cuya condición ya pasó, también para cualquier otro lector.
 - No hay cambio de rango, rampa, soft-start, encendido por software ni
   reset: se alcanzan con la capa de registros y se suman a la capa funcional
   cuando un uso real los pida.
@@ -279,9 +275,9 @@ si fallan las pruebas sin bus (tabla, conversión, argumentos), el programa
 3. Preguntar a la persona responsable **si esta placa tiene TPS6287, en qué
    bus y en qué direcciones**. No se sabe si la placa de prueba los tiene.
    Por defecto el programa usa el bus 1 y las direcciones `0x44`, `0x47` y
-   `0x46` (las de la placa de referencia). Si la placa es otra, se pasan con
-   `-b N` y un `-a XX` por chip (hex, sin `0x`; el programa acepta solo
-   `44` a `47`, las únicas direcciones del chip). No inventar direcciones
+   `0x46`, valores por defecto del programa; según la placa, se cambian con
+   `-b N` y un `-a XX` por chip (hex, sin `0x`; el programa acepta solo `44`
+   a `47`, las únicas direcciones del chip). No inventar direcciones
    (`docs/LAB.md`, regla 5). En los comandos de abajo, `OPC` son esas
    opciones: vacío con los valores por defecto, o por ejemplo `-b 2 -a 45`.
 4. Para los pasos 3 y 4, además: que la persona responsable confirme **con
@@ -550,9 +546,9 @@ esquemático.
 pide la tensión del código de abajo (lee `CONTROL2` y escribe `VSET` =
 código − 1); relee `VSET` y `get_vout`; y escribe el código original con
 `write_reg` (independiente de la conversión). El cambio es **un paso del
-rango, hacia abajo**: 2,5 mV en el rango `01` de la LA0 (de 0,55 a
-0,5475 V, un 0,45 %); sería 1,25 mV en `00` y 5 mV en `10`/`11`. El rango
-no cambia.
+rango, hacia abajo**: 2,5 mV en el rango `01` de la LA0 (por ejemplo, de
+0,55 a 0,5475 V, un 0,45 %); sería 1,25 mV en `00` y 5 mV en `10`/`11`. El
+rango no cambia.
 
 **Por cuánto tiempo**: lo que tardan cuatro lecturas I2C de un byte
 (`VSET`, `CONTROL2`, y las dos de `get_vout`) y unas líneas de salida entre

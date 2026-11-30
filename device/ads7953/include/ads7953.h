@@ -8,7 +8,7 @@
  * convert codes to volts.
  *
  * One frame is one call of spi_xfer16 with one word: the chip needs chip
- * select to rise between frames, and the FPGA block keeps it low for every
+ * select to rise between frames, and the controller keeps it low for every
  * word of a call. A sequence of frames runs with the handle held
  * (spi_lock). The chip needs SPI mode 0; the library does not set it (the
  * application does, with spi_set_mode, if the node needs it).

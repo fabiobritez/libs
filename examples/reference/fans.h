@@ -1,5 +1,5 @@
 /*
- * Reference board fans: the EMC2305 part of the example application.
+ * Reference application: the EMC2305 part.
  */
 #ifndef REFERENCE_FANS_H
 #define REFERENCE_FANS_H

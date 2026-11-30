@@ -18,26 +18,27 @@ Cómo leer la columna "Quién":
 | 5 | ¿`i2c` ofrece una función que diga si un error fue un NACK? Quedó en esperar a que una librería la necesite. `ltc297x` reconoce el NACK por su cuenta (tres códigos) | Dueño |
 | 6 | Tap y corte en `spi` y `mmio`: hoy solo los tiene `i2c`. ¿Los va a necesitar la herramienta de bring-up? | Dueño |
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
-| 7b | `sx1509b` tiene funciones para escribir las 16 salidas y la dirección, pero hoy ningún ejemplo las usa y la de salidas no se prueba en hardware (no se sabe qué maneja cada línea). ¿Se quedan en la librería o salen hasta que un uso las pida? Hoy se quedan | Dueño |
 | 7c | Resuelta el 2026-11-30: `ad5593r` se rehízo como librería de un chip según el datasheet (0.2.0), con función de cada pin, ADC, temperatura, DAC y pines digitales. Queda una decisión: al pasar un pin a drenador abierto, la librería escribe primero la salida y después el drenador abierto, así que el pin maneja en push-pull un instante. ¿Se acepta, o se mide si el chip guarda el bit al revés? | Dueño / Medir |
-| 7d | `ads7953` lee un canal por llamada, como el firmware. El programa de prueba intercepta él mismo las llamadas al kernel para frenar tramas no permitidas, porque `spi` no tiene un punto de observación como el de `i2c` (ver la 6) | Dueño |
-| 7e | `emc2305`: tres criterios míos donde el datasheet no define. El drive va en % en toda la librería. Una cuenta de tacómetro en el máximo (8191) se informa como 0 RPM. Un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. ¿Están bien? | Dueño |
+| 7d | `ads7953` lee un canal por llamada. El programa de prueba intercepta él mismo las llamadas al kernel para frenar tramas no permitidas, porque `spi` no tiene un punto de observación como el de `i2c` (ver la 6) | Dueño |
+| 7e | `emc2305`: dos criterios de la librería donde el datasheet no define, los dos sobre el chip. Una cuenta de tacómetro en el máximo (8191) se informa como 0 RPM. Un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Son deducciones: se confirman con la 24 | Medir |
 | 7f | Si5351: el datasheet no trae el mapa de registros; remite a las notas AN619 (10-MSOP y 20-QFN) y AN1234 (16-QFN). Hace falta la nota en la carpeta de datasheets y saber el encapsulado del chip | Dueño / Firmware |
 
 ## Datos de las placas que faltan
+
+No condicionan a ninguna librería: sirven para elegir qué se prueba en cada
+placa y con qué opciones.
 
 | # | Duda | Quién |
 |---|---|---|
 | 8 | Dirección del tercer LTC2975: `0x62` o `0x5E`. Se resuelve leyendo `MFR_PADS`; el programa de prueba ya prueba las dos | Medir |
 | 9 | ¿Hay algún LTC2972 en alguna placa? La librería lo soporta pero no se probó nunca | Firmware |
-| 10 | TPS6287: ¿qué placas lo tienen, y en qué bus y direcciones? En la variante LA0, de las tres direcciones de la placa de referencia solo `0x47` arranca en 0,55 V; las otras dos arrancan en 0,525 y 0,575 V, así que el firmware tiene que estar corrigiendo la tensión | Firmware |
-| 11 | ¿Las tensiones de núcleo que supervisa el LTC2975 son las mismas que alimentan los TPS6287? Si lo son, el modo `configure` del ejemplo las toca desde los dos chips | Dueño / Firmware |
-| 12 | MAX31730: ¿cuáles de los tres canales remotos tienen diodo, y qué mide cada uno? ¿Qué hace hoy el firmware con el chip (umbrales, alertas)? | Firmware |
-| 13 | SX1509B: qué maneja cada una de las 16 líneas de cada chip; cuáles son entradas y cuáles salidas; a qué van `NINT`, `NRESET` y `OSCIO` | Firmware |
+| 9b | LTC2975: si el firmware escribe la configuración en cada arranque o la guarda en la EEPROM del chip; si usa el fault log | Firmware |
+| 10 | TPS6287: ¿qué placas lo tienen, y en qué bus y direcciones? En la variante LA0, de las tres direcciones de referencia (`0x44`, `0x47`, `0x46`) solo `0x47` arranca en 0,55 V; las otras dos arrancan en 0,525 y 0,575 V, así que el firmware tiene que estar corrigiendo la tensión. Qué escribe el firmware en cada chip y en qué orden; qué V_IN tienen | Firmware |
+| 12 | MAX31730: ¿cuáles de los tres canales remotos tienen diodo, y qué mide cada uno? ¿Qué hace hoy el firmware con el chip (umbrales, alertas, modo interrupción, canales enmascarados)? ¿A qué va `THERM`? | Firmware |
+| 13 | SX1509B: qué maneja cada una de las 16 líneas de cada chip; cuáles son entradas y cuáles salidas; a qué van `NINT`, `NRESET` y `OSCIO`; qué alimentación tiene cada banco; qué escribe el firmware al arrancar; si hay resistencias que dejen cada salida en un estado seguro después de un reset | Firmware |
 | 14 | AD5593R: en qué bus y dirección está cada uno; la función de cada pin y qué tiene conectado; si usan referencia interna o externa y de cuánto; cómo lee el firmware las entradas analógicas. Si varios comparten dirección, cómo deja el firmware uno solo respondiendo | Firmware |
-| 15 | ADS7953: qué mide cada canal, qué referencia y qué rango; si las lecturas del firmware reprograman el rango en cada trama | Firmware |
-| 16 | Nombres de red del ejemplo (`examples/reference/board.c`): hoy son marcadores | Dueño |
-| 16b | EMC2305: en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; rango, flancos, polaridad y tipo de salida que configura; si deja habilitado el watchdog | Firmware |
+| 15 | ADS7953: qué mide cada canal, qué referencia y qué rango; si las lecturas del firmware reprograman el rango en cada trama; si usa GPIO, alarmas o modos automáticos | Firmware |
+| 16b | EMC2305: en qué canales hay ventilador y de cuántos polos; si el firmware maneja el drive directo o usa el algoritmo de velocidad; rango, flancos, polaridad y tipo de salida que configura; si deja habilitado el watchdog; si lee los registros de estado (leerlos los borra para todos); a qué va `ALERT` | Firmware |
 
 ## Para medir en la placa
 
@@ -67,10 +68,10 @@ Cómo leer la columna "Quién":
 - **Un `set_` no consulta el estado del chip.** Cambiar la tensión o los
   límites de un canal encendido del LTC2975 puede dispararle la protección y
   apagarlo. Está comentado junto a la función.
-- **ADS7953 en un nodo de 16 bits.** En el bloque SPI de la FPGA cada palabra
-  es una trama de 16 bits. Con transferencias de 8 bits cada byte saldría
-  como una trama propia: en ese nodo solo se usa la transferencia de 16 bits
-  de `spi`.
+- **ADS7953 y las palabras de 16 bits.** En un controlador SPI que trata
+  cada palabra como una trama, con transferencias de 8 bits cada byte
+  saldría como una trama propia: con este chip solo se usa la transferencia
+  de 16 bits de `spi`.
 
 ## Respondidas
 
@@ -85,6 +86,11 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 | 2 | `VIN_ON` y `VIN_OFF` del LTC2975 en 3,1 y 2,9 V, debajo de los 4,5 V desde donde el chip especifica su exactitud | Valor de referencia del ejemplo: lo fija cada aplicación. El aviso queda comentado junto al valor |
 | 3 | Límites de las tensiones de núcleo fuera del rango con exactitud especificada del supervisor rápido | Ídem |
 | 4 | El −40 °C del LTC2975: ¿falla, aviso o los dos? | Ídem. El ejemplo lo toma como el de falla |
+| 7b | Funciones de `sx1509b` que hoy ningún ejemplo usa (escribir salidas y dirección) | Se quedan: la librería cubre el chip según el datasheet |
+| 11 | ¿Las tensiones de núcleo del LTC2975 son las mismas que las de los TPS6287? | Es de cada aplicación. El modo `configure` del ejemplo es de referencia |
+| 16 | Nombres de red del ejemplo | Son marcadores de referencia: los pone cada aplicación |
+| — | Direcciones y buses por defecto de los programas de prueba | Se quedan. Son de referencia, de ninguna placa en particular: en el lab se cambian con las opciones (o recompilando) según la placa |
+| — | Análisis del firmware y de una placa en la documentación de las librerías | Se sacó: cada librería se documenta desde el datasheet |
 
 ## Esperando documentación
 

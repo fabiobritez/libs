@@ -54,7 +54,7 @@ int ads7953_code_to_volts(uint16_t code, float vref, unsigned range,
 
 Ejemplo: leer el canal 4 y pasarlo a voltios. El nodo, la referencia y el
 rango son datos de la placa: los pasa la aplicación. Varios canales se leen
-con un bucle, uno por llamada, como hace el firmware.
+con un bucle, uno por llamada.
 
 ```c
 struct ads7953 adc;
@@ -80,8 +80,8 @@ secuencia, y funciona con el handle ya tomado por el que llama.
 ## 3. Las tramas
 
 **Una trama es una llamada a `spi_xfer16` con una sola palabra.** El chip
-empieza una trama en cada bajada del chip select, y el bloque SPI de la FPGA
-lo mantiene bajo durante todas las palabras de una llamada: varias palabras
+empieza una trama en cada bajada del chip select, y el controlador lo
+mantiene bajo durante todas las palabras de una llamada: varias palabras
 en una llamada serían una sola trama de 32, 48... ciclos, que el chip no
 admite (`REGISTROS.md`, secciones 2 y 10). Una secuencia son varias
 llamadas, con el handle tomado.
@@ -100,15 +100,14 @@ La librería manda solo dos tramas (`REGISTROS.md`, 4.1 y 4.4):
 - **Latencia**: el dato de un canal sale dos tramas después de pedirlo
   (`REGISTROS.md`, «Latencia»). Las respuestas de las dos primeras tramas
   son de lo que estaba elegido antes y se descartan (se piden con `rx`
-  `NULL`). El firmware repite la trama del canal tres veces; acá las dos
-  últimas son «continuar», que en modo manual hace lo mismo.
-- **Un canal por llamada**, como el firmware. Encadenar pedidos de varios
-  canales (`REGISTROS.md`, sección 7) ahorraría tramas, pero nadie lo pide:
-  el bucle lo hace la aplicación.
+  `NULL`). Las dos últimas son «continuar», que en modo manual sigue con el
+  canal elegido: repetir la trama del canal daría lo mismo.
+- **Un canal por llamada.** Encadenar pedidos de varios canales
+  (`REGISTROS.md`, sección 7) ahorraría tramas, pero nadie lo pide: el bucle
+  lo hace la aplicación.
 - **Modo SPI**: el chip necesita modo 0. La librería no lo fija ni lo
-  consulta: lo hace la aplicación con `spi_set_mode`, si el nodo lo necesita
-  (en el bloque de la FPGA el modo es fijo). Velocidad y ancho de palabra
-  del nodo los fija la FPGA.
+  consulta: lo hace la aplicación con `spi_set_mode`, si el nodo lo necesita.
+  Tampoco elige la velocidad (el chip admite hasta 20 MHz).
 - **No hay función para mandar una trama arbitraria** (rango, GPIO,
   alarmas, modos automáticos, reset). Para eso está `spi_xfer16` de `spi`,
   una palabra por llamada y bajo `spi_lock`; `REGISTROS.md`, sección 5, dice
@@ -150,8 +149,7 @@ no confundirlo con un `-EIO` del kernel.
 
 **Lo que cambia una lectura en el chip.** Lo deja en modo manual (si estaba
 en Auto-1 o Auto-2, sale) y con el último canal leído elegido. No reprograma
-rango, apagado, GPIO, alarmas ni registros de secuencia: usa `DI11` = 0. El
-firmware también cambia el canal elegido en cada lectura.
+rango, apagado, GPIO, alarmas ni registros de secuencia: usa `DI11` = 0.
 
 **Si el chip quedó a mitad de una secuencia de programación** (de alarmas o
 de la máscara de Auto-1, porque otro programa se cortó en el medio), la
@@ -220,7 +218,7 @@ ninguna, y los pasos 2 y 3 son con acuerdo.
 |---|---|---|---|
 | 1 | `ads7953_check -n NODO` | **Nada: ninguna trama.** Abre el nodo y lee su configuración del kernel | **Solo lectura** |
 | 2 | `ads7953_check -n NODO -c` | Ocho tramas de «continuar» (`0x0000`): no cambian nada, salvo a mitad de una secuencia de programación o en modo automático, donde avanzan la secuencia (7.5) | **Con acuerdo** |
-| 3 | `ads7953_check -n NODO -r C1 -r C2 ...` | Lee esos canales (al menos dos distintos) en modo manual: **cambia el canal elegido** del chip y lo deja en modo manual, como hace el firmware en cada lectura | **Con acuerdo** |
+| 3 | `ads7953_check -n NODO -r C1 -r C2 ...` | Lee esos canales (al menos dos distintos) en modo manual: **cambia el canal elegido** del chip y lo deja en modo manual | **Con acuerdo** |
 
 Ningún paso manda una trama de programación (rango, GPIO, alarmas, Auto-1,
 Auto-2) ni de reset, y ninguno cambia el modo ni la velocidad del nodo.
@@ -251,10 +249,8 @@ fallan esas pruebas, el programa **no abre el nodo**.
 2. **Buscar en el código del firmware**, antes de tocar nada
    (`docs/LAB.md`, «Qué se prueba y en qué placa»):
    - qué placas del laboratorio tienen el ADS7953;
-   - en qué nodo `spidev` está en cada una (hoy `/dev/spidev2.0` en todas,
-     un bloque SPI de la FPGA dedicado al ADC, pero lo fija el device tree de
-     cada placa y puede cambiar). **El programa no tiene nodo por defecto**:
-     sin `-n` no corre. No inventar nodos (`docs/LAB.md`, regla 5);
+   - en qué nodo `spidev` está en cada una (lo fija el device tree de cada
+     placa). **El programa no tiene nodo por defecto**: sin `-n` no corre. No inventar nodos (`docs/LAB.md`, regla 5);
    - qué canales usa el firmware en esa placa y qué mide cada uno;
    - qué referencia (tensión en REFP) y qué rango usa (rango 1: 0 a vref;
      rango 2: 0 a 2 × vref);
@@ -278,9 +274,8 @@ fallan esas pruebas, el programa **no abre el nodo**.
    - si la configuración del chip en esa placa no se puede determinar desde
      el firmware, correr solo el paso 1 e informar qué faltó saber.
 4. El firmware detenido, con permiso de la persona responsable
-   (`PRUEBA_EN_PLACA.md`, sección 4), y la FPGA cargada (el nodo es un bloque
-   de la FPGA). Si el firmware sigue corriendo, el paso 1 da `-EBUSY` o, peor,
-   las tramas de los dos se mezclan.
+   (`PRUEBA_EN_PLACA.md`, sección 4). Si el firmware sigue corriendo, el
+   paso 1 da `-EBUSY` o, peor, las tramas de los dos se mezclan.
 
 En los comandos de abajo, `NODO` es el nodo que salió del firmware (por
 ejemplo `/dev/spidev2.0`), `C1`, `C2`... son canales que el firmware usa en
@@ -357,8 +352,7 @@ exit=0
 ```
 
 `bits_per_word` y `max_speed_hz` son los que informa el kernel: se anotan,
-no se juzgan (el bloque de la FPGA tiene su ancho y su velocidad fijos, y
-cada trama pide 16 bits).
+no se juzgan (cada trama pide 16 bits por su cuenta).
 
 **Ante cada resultado malo:**
 
@@ -367,7 +361,7 @@ cada trama pide 16 bits).
 | `RESULT: FAIL (bad options: no -n node)` | Falta `-n NODO`. Volver al punto 2 de 7.2: el nodo sale del firmware |
 | `SUMMARY vectors_and_arguments failed=N`, N > 0, y `RESULT: FAIL (vectors or argument checks failed: node NOT opened ...)` | Parar. No se tocó ningún nodo. Traer `adc_1.txt` |
 | `RESULT: FAIL (timeout in the argument checks ...)` | Parar. Una llamada inválida llegó al bus falso (no tocó ningún nodo). Traer `adc_1.txt` |
-| `RESULT: FAIL (nothing tested: cannot open ...)` | Ver la línea `spi_open:`: `-ENOENT`, no existe ese nodo (¿es el del firmware? ¿la FPGA está cargada?); `-EBUSY`, ¿el firmware sigue corriendo?; `-EACCES`, falta ser root; `-ENOTTY`, no es un nodo `spidev`. Parar e informar; no probar otros nodos por cuenta propia |
+| `RESULT: FAIL (nothing tested: cannot open ...)` | Ver la línea `spi_open:`: `-ENOENT`, no existe ese nodo (¿es el del firmware?); `-EBUSY`, ¿el firmware sigue corriendo?; `-EACCES`, falta ser root; `-ENOTTY`, no es un nodo `spidev`. Parar e informar; no probar otros nodos por cuenta propia |
 | `note: the chip needs mode 0, MSB first ...` | El nodo no está en modo 0 o tiene el orden de bits invertido. No es una falla del paso 1, pero **no correr los pasos 2 y 3**: el programa no mandaría nada. Anotar `mode=` y `lsb_first=` e informar |
 | `ABORTED: ...` o `init: not one frame` FAIL | **Grave**: la librería intentó mandar algo (no salió: el programa lo frenó). Parar, no correr otro paso y traer la salida |
 | Cualquier otro `FAIL` | Parar e informar |
@@ -435,10 +429,8 @@ dos cosas son datos, no fallas.
 Correrlo solo si los pasos 1 y 2 dieron `PASS` (el 2 sin
 `channel_constant=NO`), si el punto 3 de 7.2 lo permite, y con el sí de la
 persona responsable. Al pedir el acuerdo, decir: **cambia el canal elegido
-del chip y lo deja en modo manual**, que es lo mismo que hace el firmware en
-cada lectura; no reprograma rango, GPIO, alarmas ni secuencias (usa
-`DI11` = 0). Si el firmware usa `DI11` = 1, el chip queda con la última
-configuración que escribió el firmware, y estas lecturas la conservan.
+del chip y lo deja en modo manual**; no reprograma rango, GPIO, alarmas ni
+secuencias (usa `DI11` = 0): el chip conserva la configuración que tenga.
 
 **Qué canales**: los elige quien corre la prueba **entre los que el firmware
 usa en esa placa**, **al menos dos distintos** y, si se puede, alguno con una
@@ -561,10 +553,11 @@ tar -cf adc_resultados.tar adc_md5.txt adc_1.txt adc_c.txt adc_r.txt adc_dmesg.t
 corrieron y por qué. En `CHIP EN ESTA PLACA`, lo que se averiguó en el
 firmware (punto 2 de 7.2), sin copiar código: el nodo, los canales y qué
 mide cada uno, la referencia y el rango, y **cómo arma el firmware sus
-tramas de lectura** (`DI11` = 0 o 1, y con qué rango): esa es la pregunta P2
-de `REGISTROS.md`, que decide si la librería sigue con `DI11` = 0.
+tramas de lectura** (`DI11` = 0 o 1, y con qué rango): con `DI11` = 1 el
+firmware reprograma el rango en cada lectura, y el rango que queda depende
+de quién leyó último.
 
-Lo que el proyecto necesita (`REGISTROS.md`, sección 11.4): la configuración
+Lo que el proyecto necesita (`REGISTROS.md`, sección 11.3): la configuración
 del nodo (M1); el canal y las palabras del paso 2 (M2); los nibbles y códigos
 del paso 3, que confirman modo, palabra de 16 bits, orden de bits y latencia
 (M3); y, en un canal de tensión conocida, el valor esperado al lado del

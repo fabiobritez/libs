@@ -1,12 +1,8 @@
 /*
- * Reference board temperatures: the MAX31730 part of the example
- * application.
+ * Reference application: the MAX31730 part.
  *
- * ideas.md says only that the chip measures its own temperature and three
- * remote ones; what the firmware does with it today (limits, THERM, mode)
- * is not known (device/max31730/REGISTROS.md, questions P8 and P9). So
- * this part only reads, and writes no configuration: the chip runs with
- * what it has.
+ * Limits, THERM and mode depend on the board, so this part only reads,
+ * and writes no configuration: the chip runs with what it has.
  */
 #include <stdio.h>
 
@@ -34,7 +30,7 @@ int thermal_report(struct max31730 *dev)
 	/*
 	 * Temperatures first, faults after. A 0 fault bit vouches for a
 	 * temperature only if the previous read of Diode Fault Status (by
-	 * anyone: this program or the firmware) was at least one conversion
+	 * any program that uses the chip) was at least one conversion
 	 * cycle (350 ms) ago, and never before the first conversion, when
 	 * 0x0000 has no fault bit.
 	 */

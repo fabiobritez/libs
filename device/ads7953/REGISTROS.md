@@ -12,8 +12,8 @@ conversión. Su configuración interna (modo, rango, GPIO, alarmas,
 secuencias) se escribe y no se puede leer de vuelta.
 
 Es el primer chip SPI del proyecto. La sección 9 dice cómo encaja en el
-contrato de dispositivos y la sección 10 explica por qué en el nodo donde
-está el chip las tramas tienen que ir como palabras de 16 bits.
+contrato de dispositivos y la sección 10 explica por qué la librería manda
+cada trama como una palabra de 16 bits.
 
 ## Fuentes y convenciones
 
@@ -38,35 +38,12 @@ está el chip las tramas tienen que ir como palabras de 16 bits.
   los bits que entran por SDI (`DI15` primero), `DO15`–`DO00` los que salen
   por SDO (`DO15` primero). Una palabra de 16 bits se escribe en hexadecimal
   con `DI15` como bit más alto: `0x1200` = `0001 0010 0000 0000`.
-- **Datos informados** (por quien leyó el código del firmware y los headers
-  de hardware; **no son una medición**). En este documento se citan como
-  «dato informado»:
-  - en todas las placas que tienen el chip, el firmware lo usa en
-    `/dev/spidev2.0`, que es un bloque SPI de la FPGA (`altera_avalon_spi`,
-    driver `spi_altera`) dedicado al ADC. El número de nodo lo fija el device
-    tree de cada placa y puede cambiar: lo pasa la aplicación, nunca la
-    librería;
-  - **el ancho de palabra lo fija la FPGA: 16 bits de datos**, y el software
-    no lo cambia. El driver `spi_altera` de Linux 4.1 no compara el
-    `bits_per_word` pedido con el ancho del bloque;
-  - con palabras de 16 bits, una trama es una palabra del hardware y el chip
-    select queda bajo durante los 16 bits;
-  - la velocidad también la fija la FPGA: 20 MHz en casi todas las placas,
-    128 kHz en una. El `speed_hz` que pide el software no la cambia;
-  - con palabras de 16 bits, `spidev` interpreta el buffer como `uint16_t`
-    en el orden de la CPU (little endian en este ARM) y el ADC recibe la
-    palabra con el MSB primero. El firmware pone el byte bajo en la posición
-    0 del buffer;
-  - el firmware usa `cs_change` = 0 y una palabra por transferencia; en modo
-    manual repite la misma trama tres veces, porque el dato sale dos tramas
-    después de pedir el canal.
 - En este documento **una trama es una llamada de transferencia con una sola
   palabra de 16 bits** (`DI15` en el bit 15 de lo que se manda, `DO15` en el
   bit 15 de lo que vuelve). Es `spi_xfer16` de `spi` 0.2.0 (palabras
   `uint16_t`, una transferencia por llamada), con una sola palabra.
-- Las discrepancias del datasheet están en la sección 11.1 (D1, D2...), las
-  preguntas para el dueño en la 11.3 (P1...) y lo que conviene medir en la
-  11.4 (M1...).
+- Las discrepancias del datasheet están en la sección 11.1 (D1, D2...) y lo
+  que conviene medir en la 11.3 (M1...).
 
 ---
 
@@ -149,7 +126,7 @@ pegado a 1 devuelve `0xFFFF` (canal 15, código `0xFFF`, o los cuatro GPIO en
 1): las dos cosas son respuestas válidas de un chip. **Con tramas que no
 cambian nada no se puede distinguir un chip de un MISO al aire.** SDO queda
 en alta impedancia entre tramas (p28), así que lo que se lee sin chip depende
-de si la línea tiene pull-up o pull-down en la placa (P4).
+de si la línea tiene pull-up o pull-down, que es de la placa.
 
 Una comprobación real necesita cambiar de canal, que es escribir el registro
 de control de modo (sección 4.1), aunque sin tocar nada persistente: dos
@@ -205,16 +182,14 @@ vería un flanco de bajada antes del primer flanco de subida y adelantaría
 | Cambio de canal del multiplexor | En el **segundo flanco de bajada** de SCLK de cada trama | p28, p29 |
 | Adquisición | Empieza en el 14.º flanco de subida de SCLK y termina en el flanco de bajada de CS de la trama siguiente | p28, figura 1 (p18) |
 
-**Una trama es una llamada con una sola palabra de 16 bits.** En el nodo
-del chip el bloque de la FPGA es de 16 bits (dato informado): una palabra es
-una trama y el chip select queda bajo durante sus 16 bits. **Nunca varias
-palabras en una misma transferencia**: el bloque mantendría el chip select
-bajo durante todas, y el chip vería una sola «trama» de 32, 48... ciclos,
-que es justo lo que no admite (una trama empieza en cada bajada de CS, p28).
-Qué hace con más de 16 ciclos, no especificado. Una secuencia de varias
-tramas son varias llamadas, con el chip select tomado por `spi_lock`
-(sección 7). Por qué no sirven las palabras de 8 bits en este nodo: sección
-10.
+**Una trama es una llamada con una sola palabra de 16 bits**, con el chip
+select bajo durante sus 16 ciclos. **Nunca varias palabras en una misma
+transferencia**: un controlador que mantiene el chip select bajo durante
+toda la transferencia haría que el chip viera una sola «trama» de 32, 48...
+ciclos, que es justo lo que no admite (una trama empieza en cada bajada de
+CS, p28). Qué hace con más de 16 ciclos, no especificado. Una secuencia de
+varias tramas son varias llamadas, con el chip select tomado por `spi_lock`
+(sección 7). Por qué no sirven las palabras de 8 bits: sección 10.
 
 ### Tiempos (tabla de requisitos, p17)
 
@@ -257,12 +232,10 @@ Otros tiempos (características eléctricas, p12–p13):
 ### La velocidad máxima según la tensión
 
 La frecuencia máxima es 20 MHz para las tres tensiones de E/S (p17), y SCLK
-necesita al menos 20 ns alto y 20 ns bajo. En el nodo del chip la velocidad
-la fija la FPGA: 20 MHz en casi todas las placas y 128 kHz en una (dato
-informado); la librería no la elige.
+necesita al menos 20 ns alto y 20 ns bajo. La librería no elige la
+velocidad: es del nodo o de la aplicación.
 
-Nota de cuenta (*deducción*, D12; no es un problema conocido, el firmware ya
-trabaja así): en modo 0 el maestro lee SDO en el flanco de subida, medio
+Nota de cuenta (*deducción*, D12): en modo 0 el maestro lee SDO en el flanco de subida, medio
 período después del flanco de bajada en que el chip cambió el bit. A 20 MHz
 con 50 % de ciclo eso son 25 ns, y `t_d2` máximo es 35 ns a 1,8 V y 27 ns a
 3 V (17 ns a 5 V), con 50 pF. Con los valores máximos del datasheet el margen
@@ -290,9 +263,9 @@ a 20 MHz es negativo salvo a 5 V; los valores típicos no están publicados.
 high) only after 16 clocks have elapsed» (p28), sin decir qué hace el chip si
 no se cumple: si toma la parte del comando que ya recibió, si la descarta, qué
 pasa con la conversión que estaba en curso (que necesita los 16 ciclos), ni
-qué sale por SDO en la trama siguiente. En el nodo del chip no pasa: con
-palabras de 16 bits el bloque de la FPGA mantiene CS durante los 16 bits
-(dato informado). Nota en la sección 10.
+qué sale por SDO en la trama siguiente. Con una palabra de 16 bits por
+transferencia, el controlador mantiene CS durante los 16 ciclos. Más en la
+sección 10.
 
 ### Latencia: el dato sale dos tramas después
 
@@ -768,8 +741,7 @@ Lo que el chip no sabe y la aplicación tiene que saber:
 
 - **V_REF**: es externa (pin REFP, p6, p29), entre 2 y 3 V (p10, p13). El
   chip no la mide ni la informa. La librería no la puede conocer: la pasa la
-  aplicación; qué V_REF tiene cada placa se busca en el firmware (sección
-  11.3).
+  aplicación.
 - **El rango con que se hizo cada conversión**: depende de `DI06` escrito dos
   tramas antes (sección 4.9) o, si `GPIO2` es la entrada de rango, del nivel
   de ese pin. No se puede leer del chip. Si nadie escribió nunca `DI11` = 1
@@ -778,10 +750,10 @@ Lo que el chip no sabe y la aplicación tiene que saber:
   hace falta +VA ≥ 5 V. *Deducción*: con +VA = 3,3 V ningún V_REF permitido
   (mínimo 2 V) cumple esa condición, así que el rango 2 no se puede usar
   entero; además la entrada no puede pasar de +VA + 0,3 V (máximos absolutos,
-  p10). Hace falta conocer +VA (P3).
+  p10). Hace falta conocer +VA, que es de la placa.
 - **Qué hay entre el pin y la magnitud medida** (divisores, sensores,
   amplificador entre MXO y AINP): eso convierte voltios en la unidad de la
-  placa, y es de la aplicación (`ideas.md` §3).
+  placa, y es de la aplicación.
 - Rango de entrada absoluto: −0,2 V a V_REF + 0,2 V en rango 1, −0,2 V a 2 ×
   V_REF + 0,2 V en rango 2 (p12). Fuera de 0 a fondo de escala, el código se
   satura en `000` o `FFF` (*deducción*; el datasheet no lo dice).
@@ -794,15 +766,14 @@ Reglas comunes (*recomendación*, sobre `bus/spi/LEEME.md`):
 
 - **Cada trama es una llamada con una sola palabra de 16 bits**, nunca
   varias palabras por transferencia: el chip necesita una bajada de CS por
-  trama, y el bloque de la FPGA mantiene CS bajo durante toda la
-  transferencia (sección 2).
+  trama, y el controlador mantiene CS bajo durante toda la transferencia
+  (sección 2).
 - **Toda secuencia de varias tramas va entera bajo `spi_lock`** (pedir el
   canal y leer dos tramas después): si otro hilo mete una trama en el medio,
   cambia el canal elegido o avanza la secuencia, y el dato que se devuelve es
   de otro canal. Con Go, la secuencia entera en una sola función C.
 - El modo SPI: la librería no lo fija ni lo consulta. Si el nodo lo
-  necesita, la aplicación llama una vez a `spi_set_mode(bus, 0)`; en el
-  bloque de la FPGA el modo ya es 0 y la llamada no escribe nada
+  necesita, la aplicación llama una vez a `spi_set_mode(bus, 0)`
   (`bus/spi/LEEME.md`).
 - **Control del nibble**: con `DI04` = 0, comprobar en cada respuesta que el
   nibble alto sea el canal pedido. Comprueba que la respuesta corresponde al
@@ -822,9 +793,8 @@ Reglas comunes (*recomendación*, sobre `bus/spi/LEEME.md`):
 | 3 | `0x0000` (sigue con c) | **Dato del canal c**: nibble alto = c |
 
 Tres tramas; el dato sale en la tercera. Las tramas 2 y 3 pueden repetir
-`0x1000 | c<<7` con el mismo resultado: es lo que hace el firmware, que
-repite la misma trama tres veces (dato informado). `0x0000` es equivalente en
-modo manual y no escribe nada; las dos formas sirven.
+`0x1000 | c<<7` con el mismo resultado. `0x0000` es equivalente en modo
+manual y no escribe nada; las dos formas sirven.
 
 El chip queda en modo manual con el canal c elegido. Rango, apagado, GPIO y
 registros de programa no cambian.
@@ -879,8 +849,8 @@ pierde.
 | `ads7953_code_to_volts(code, vref, range, &volts)` | Función pura: código a voltios (sección 6) | ninguna |
 
 - `channel` de 0 a 15; fuera de eso `-EINVAL` sin tocar el bus.
-- La librería lee un canal por llamada, como el firmware: varios canales los
-  lee la aplicación en un bucle. La lectura encadenada de la sección 7 queda
+- La librería lee un canal por llamada: varios canales los lee la
+  aplicación en un bucle. La lectura encadenada de la sección 7 queda
   como descripción del chip.
 - Si el nibble alto de una respuesta no es el canal esperado, `-EBADMSG` y
   las salidas no cambian. Ese control
@@ -894,11 +864,9 @@ pierde.
 - Configuración (rango, apagado, GPIO, alarmas, Auto-1/Auto-2): fuera de la
   capa mínima hasta que un uso real la pida (`ideas.md` §3).
 
-**Decisión pendiente: `DI11` en las tramas de lectura** (P2). Con `DI11` = 1,
-los demás bits de la trama (rango, apagado, GPIO en SDO, salidas GPO) **se
-escriben en cada lectura**. Qué valor de `DI11` usa el firmware no sale del
-dato informado (solo dice que repite la misma trama tres veces): lo busca en
-el firmware quien corra las pruebas, y la librería reproduce eso.
+**`DI11` en las tramas de lectura.** Con `DI11` = 1, los demás bits de la
+trama (rango, apagado, GPIO en SDO, salidas GPO) **se escriben en cada
+lectura** (tabla 1, p33).
 
 1. **`DI11` = 0** (*recomendación*, la más simple): la lectura solo elige
    canal y no escribe nada más, que es lo que dice su verbo `read_`. A cambio
@@ -911,6 +879,8 @@ el firmware quien corra las pruebas, y la librería reproduce eso.
    SDO en cada lectura. A cambio **cada lectura escribe los GPO**: si un GPIO
    es salida y la aplicación no pasó su valor, lo cambia. Y despierta un chip
    que otro apagó.
+
+La librería usa la opción 1.
 
 ### `init` en un chip donde toda trama escribe algo
 
@@ -953,7 +923,7 @@ las razones.
 | `ads7953_init(...)` | Sí, con otra firma | Ver abajo |
 | Instancia declarada por la aplicación, con `unsigned magic` | Sí | `magic` lo pone `init`; sin él, toda función da `-EINVAL` |
 | Campo de bus | Sí, de otro tipo | `struct spi *bus` |
-| Campo `unsigned addr` | **No** | En SPI el chip lo elige el nodo (`spidev2.0` es un chip select); no hay dirección |
+| Campo `unsigned addr` | **No** | En SPI el chip lo elige el nodo (`/dev/spidevB.C` es un chip select); no hay dirección |
 | `0` o `-errno`, salidas sin cambio en error, error del transporte sin cambios | Sí | Igual |
 | Nivel `registers` | **No** | No hay registros que se lean (`ideas.md` §3 ya lo prevé) |
 | Nivel `values` | **No** | `decode` necesitaría V_REF y rango, que no están en ningún registro; la conversión es una función pura de la capa funcional |
@@ -1016,70 +986,65 @@ peligrosa, o directamente la transferencia de una palabra de `spi`.
 
 ## 10. Palabras de 16 bits: el riesgo de usar palabras de 8
 
-### En el nodo del chip no hay «entre bytes»
+### Una palabra de 16 bits por trama
 
-Según el dato informado, el chip está en un bloque SPI de la FPGA
-(`altera_avalon_spi`, driver `spi_altera`) configurado con **16 bits de
-datos**, que el software no cambia. Con palabras de 16 bits una trama es una
-palabra del hardware y el chip select queda bajo durante los 16 bits: la
-pregunta de si un controlador sube el chip select entre los dos bytes de una
-trama no se plantea en este nodo.
+La trama del chip son 16 ciclos de SCLK con CS bajo, y cada bajada de CS
+empieza una trama (p28). Con una transferencia de una sola palabra de 16
+bits, la trama es una palabra para el controlador. *Deducción*, en un
+controlador que mantiene CS bajo durante toda la palabra: el chip select
+queda bajo durante los 16 ciclos, y no importa qué haría el controlador
+entre los dos bytes de la trama.
 
-### El riesgo real: mandar palabras de 8 bits
+### El riesgo: mandar palabras de 8 bits
 
-El driver `spi_altera` de Linux 4.1 no compara el `bits_per_word` pedido con
-el ancho del bloque (dato informado). Con palabras de 8 bits, **cada byte
-sale como una trama de 16 bits propia**: una transferencia de 2 bytes son dos
-tramas, cada una con su bajada de CS.
+En un controlador SPI que trata cada palabra como una trama, con palabras de
+8 bits **cada byte saldría como una trama propia**: una transferencia de 2
+bytes serían dos tramas, cada una con su bajada de CS. Qué recibe el chip
+depende de cómo arme el controlador cada una (*deducción*):
 
-Qué recibiría el chip (*deducción*): el driver arma con un byte la palabra que
-el bloque desplaza. Si los 8 bits altos de esa palabra van en 0 (es lo que
-hace la escritura de una palabra de un byte en el `spi_altera` de 4.1;
-confirmarlo en el fuente antes de apoyarse en esto), un byte `b` llega al
-chip como la trama `0x00bb`:
+- Si cada byte sale como una trama de 16 ciclos con los 8 bits altos en 0,
+  un byte `b` llega al chip como la trama `0x00bb`. **Cada mitad es
+  «continuar»** (`DI15`–`DI12` = `0000`), y el chip ignora `DI11`–`DI00`
+  (tabla 7, p41). El comando `0x1200` (manual, canal 4) llega como `0x0012`
+  y `0x0000`: dos tramas de continuar. **El chip nunca cambia de canal ni de
+  configuración**; en modo manual convierte siempre el último canal elegido,
+  y en Auto-1/Auto-2 avanza dos canales por llamada.
+- En ese caso, si el controlador guarda solo el byte bajo de cada
+  respuesta (`DO07`–`DO00`), los dos bytes de `rx` son los bits bajos de
+  **dos conversiones distintas**, sin el nibble de canal. Una librería que
+  armara `(rx[0] << 8) | rx[1]` tomaría como «canal» los bits 7 a 4 de la
+  primera conversión: un dato equivocado sin ningún error. El control del
+  nibble lo detectaría casi siempre, pero coincide por azar una de cada 16
+  veces.
+- Si el byte fuera en la mitad alta (`0xbb00`), cada byte sería un comando:
+  `0x12` → `0x1200` (manual, canal 4, completo) pero `0x80` → `0x8000`
+  (**entrar a programar Auto-1**), y el byte siguiente, de cualquier
+  programa, se tomaría como máscara. Un byte suelto nunca es una trama
+  segura.
+- Si cada byte fuera una trama de 8 ciclos, el datasheet no dice qué hace el
+  chip con una trama de menos de 16 (sección 2). Dos posibilidades, sin forma
+  de elegir por el datasheet: que descarte la trama incompleta, o que tome
+  los bits recibidos como comando, con lo que cada byte sería un comando
+  aparte y un segundo byte `0x80` sería «entrar a programar Auto-1». En
+  cualquier caso, el segundo byte devolvería otra vez el nibble del canal
+  (cada bajada de CS empieza una trama, p28).
 
-- **Cada mitad es «continuar»** (`DI15`–`DI12` = `0000`), y el chip ignora
-  `DI11`–`DI00` (tabla 7, p41). El comando `0x1200` (manual, canal 4) llega
-  como `0x0012` y `0x0000`: dos tramas de continuar. **El chip nunca cambia de
-  canal ni de configuración**; en modo manual convierte siempre el último
-  canal elegido, y en Auto-1/Auto-2 avanza dos canales por llamada.
-- Lo que vuelve: por cada trama el driver guarda solo el byte bajo de la
-  respuesta, `DO07`–`DO00`. Los dos bytes de `rx` son los bits bajos de **dos
-  conversiones distintas**, sin el nibble de canal. Una librería que armara
-  `(rx[0] << 8) | rx[1]` tomaría como «canal» los bits 7 a 4 de la primera
-  conversión: un dato equivocado sin ningún error. El control del nibble lo
-  detectaría casi siempre, pero coincide por azar una de cada 16 veces.
-- Si el driver o el bloque pusieran el byte en la mitad alta (`0xbb00`), cada
-  byte sería un comando: `0x12` → `0x1200` (manual, canal 4, completo) pero
-  `0x80` → `0x8000` (**entrar a programar Auto-1**), y el byte siguiente, de
-  cualquier programa, se tomaría como máscara. No es lo que se espera en este
-  nodo, pero muestra por qué un byte suelto nunca es una trama segura.
-
-Conclusión (*recomendación*): **en este nodo la librería usa solo la
-transferencia de palabras de 16 bits**, una palabra por llamada (sección 2).
-La función de 8 bits de `spi` no se usa con este chip.
+Conclusión (*recomendación*): **la librería usa solo la transferencia de
+palabras de 16 bits**, una palabra por llamada (sección 2). La función de 8
+bits de `spi` no se usa con este chip.
 
 Orden de bytes: con palabras de 16 bits, `spidev` toma el buffer como
-`uint16_t` en el orden de la CPU (little endian en este ARM) y el ADC recibe
-el MSB primero (dato informado; el firmware pone el byte bajo en la posición
-0 del buffer). Con una función de `spi` que reciba `uint16_t`, el driver del
-chip no maneja bytes: pasa la palabra tal cual.
-
-### Nota: chip select a mitad de trama en otro controlador
-
-Solo importaría si el chip se conectara a otro controlador (por ejemplo uno
-que suba CS entre palabras de 8 bits). El datasheet no dice qué hace el chip
-con una trama de menos de 16 ciclos (sección 2). Dos posibilidades, sin forma
-de elegir por el datasheet: que descarte la trama incompleta, o que tome los
-bits recibidos como comando, con lo que cada byte sería un comando aparte y
-un segundo byte `0x80` sería «entrar a programar Auto-1». En cualquier caso,
-el segundo byte devolvería otra vez el nibble del canal (cada bajada de CS
-empieza una trama, p28). No hace falta una prueba para distinguirlas mientras
-el chip esté en el bloque de 16 bits.
+`uint16_t` en el orden de la CPU y el controlador desplaza la palabra con el
+MSB primero, que es lo que pide el chip (p13). Con una función de `spi` que
+reciba `uint16_t`, el driver del chip no maneja bytes: pasa la palabra tal
+cual.
 
 ---
 
 ## 11. Dudas y discrepancias
+
+P1 a P6 se retiraron: eran sobre una placa o sobre el firmware. Esos números
+no se reutilizan.
 
 ### 11.1 Discrepancias y huecos del datasheet
 
@@ -1135,9 +1100,8 @@ el chip esté en el bloque de 16 bits.
   máximos.
 - **D12. Nota de cuenta, margen a 20 MHz** (*deducción*, no es una duda
   grave): `t_d2` máximo (35 ns a 1,8 V, 27 ns a 3 V) supera el medio período
-  de 20 MHz (25 ns). El firmware ya trabaja a 20 MHz en casi todas las placas
-  (dato informado), así que en la práctica alcanza; queda como dato si alguna
-  vez aparecen bits corridos.
+  de 20 MHz (25 ns). Queda como dato si alguna vez aparecen bits corridos a
+  20 MHz; depende de +VBD.
 - **D13. Referencia**: p29 dice «can operate with an external 2.5-V ±10-mV
   reference»; las condiciones recomendadas y las características (p10, p13)
   admiten 2 a 3 V, y la nota (6) de p13 dice que debajo de 2,4 V empeora el
@@ -1155,17 +1119,14 @@ el chip esté en el bloque de 16 bits.
 
 ### 11.2 Diferencias con la documentación del proyecto
 
-- **`bus/spi/LEEME.md`, ancho del bloque de la FPGA**: resuelto. Ya describe
-  el bloque de 16 bits y `spi_xfer16` (`spi` 0.2.0), que es la transferencia
-  que usa este chip (sección 10).
+- **`bus/spi/LEEME.md`, transferencia de 16 bits**: resuelto. Ya describe
+  `spi_xfer16` (`spi` 0.2.0), que es la transferencia que usa este chip
+  (sección 10).
 - **`bus/spi/LEEME.md`, ejemplo de `-x`**: resuelto. Ahora usa
   `-b 16 -w 1200 -w 1100 -w 0000 -w 0000`, una palabra por llamada, con
   canales pares.
 - **`bus/spi/LEEME.md`** describe bien el modo (0), la latencia (N + 2) y el
   significado de `DI04`: coincide con este documento.
-- **`ideas.md` §1**: dice «`spidev2.0` (Altera, modo 0, 20 MHz)». El dato
-  informado agrega que es un bloque dedicado al ADC, de 16 bits, y que una
-  placa va a 128 kHz.
 - **`ideas.md` §3**: «`init` solo lee: identifica el chip y da `-ENODEV`» no
   se puede cumplir con este chip; el proyecto decidió un `init` sin tramas
   (sección 8).
@@ -1173,56 +1134,23 @@ el chip esté en el bloque de 16 bits.
   `unsigned addr` «con `bus pmbus` o `bus i2c`»; para `bus spi` queda
   `struct spi *bus` sin `addr` (sección 9).
 
-### 11.3 Preguntas para el dueño
+### 11.3 Qué conviene medir en hardware
 
-Ya no son preguntas (dato informado, sección «Fuentes»): el nodo
-(`spidev2.0`, lo pasa la aplicación), el ancho de palabra (16 bits) y la
-velocidad (la fija la FPGA). Decididos por el proyecto: `init` y contrato
-(secciones 8 y 9).
+Todo lo que emite tramas, con acuerdo, sin otro programa usando el nodo y en
+un nodo donde se sabe que hay un ADS7953, con la transferencia de palabras
+de 16 bits.
 
-**Qué mide cada canal, qué referencia y qué rango usa cada placa no se
-conoce, y no hace falta para escribir la librería.** Lo busca en el firmware
-quien corra las pruebas en el laboratorio, y **solo se prueba lo que una
-placa existente usa**. Lo mismo para lo que dependa de la placa en las
-preguntas de abajo.
-
-- **P1. Encapsulado y grado.** ¿TSSOP (4 GPIO) o VQFN (1 GPIO)? ¿Grado SB o
-  S? Cambia qué GPIO existen.
-- **P2. `DI11` en las lecturas.** ¿El firmware manda sus tramas de lectura
-  con `DI11` = 0 (solo elige canal) o con `DI11` = 1 (escribe además rango,
-  apagado, GPIO en SDO y salidas GPO en cada lectura)? ¿Con qué rango?
-  La librería reproduce lo que hace el firmware (sección 8). Lo busca en el
-  firmware quien corra las pruebas.
-- **P3. Alimentaciones.** +VA y +VBD del chip. +VA decide si el rango 2 sirve
-  (sección 6); +VBD, la nota de margen a 20 MHz (D12).
-- **P4. Pull-up o pull-down en SDO.** SDO queda en alta impedancia entre
-  tramas (p28). ¿La línea de datos de salida del chip tiene pull-up o
-  pull-down en la placa? Decide qué se lee sin chip (`0x0000`, `0xFFFF` o
-  cualquier cosa) y, con eso, qué puede y qué no puede detectar el programa
-  de placa (sección 1).
-- **P5. GPIO y alarmas.** ¿El firmware programa el registro de GPIO o las
-  alarmas? ¿Algún GPIO es salida, `PD` (`GPIO3`), entrada de rango (`GPIO2`) o
-  alarma hacia la FPGA? ¿Deja `DI04` = 1? ¿Usa Auto-1 o Auto-2?
-- **P6. Reset.** ¿Puede la librería ofrecer el reset (`0x4200`), o el estado
-  del chip es solo del firmware?
-
-### 11.4 Qué conviene medir en la placa
-
-Todo lo que emite tramas, con acuerdo, con el firmware detenido y en un
-nodo donde se sabe que hay un ADS7953, con la transferencia de palabras de
-16 bits.
-
-- **M1.** `spi_check` sin opciones: modo, velocidad y driver del nodo, para
-  comparar con el dato informado.
+- **M1.** `spi_check` sin opciones: modo y velocidad del nodo. El chip
+  necesita modo 0 y SCLK de hasta 20 MHz (sección 2).
 - **M2.** Tramas `0x0000` (no cambian nada fuera de una secuencia de
   programación): el nibble alto tiene que ser constante. Es un primer
-  indicio; no distingue un chip de una línea pegada (P4).
+  indicio; no distingue un chip de una línea pegada (sección 1).
 - **M3.** Dos canales pares en modo manual con `DI11` = 0, por ejemplo
   `0x1200`, `0x1200`, `0x1200`, `0x1100`, `0x1100`, `0x1100`, `0x0000`,
   `0x0000`: el nibble alto de las respuestas 3 a 8 tiene que ser 4, 4, 4, 2,
   2, 2 (latencia de dos tramas). Confirma modo, palabra de 16 bits, orden de
   bits y latencia. Deja el chip en modo manual en el canal 2.
-- **M4.** Un canal con una tensión conocida, si la placa tiene uno: confirma
+- **M4.** Un canal con una tensión conocida, si hay uno: confirma
   V_REF, rango y la fórmula de la sección 6.
 - **M5.** Con un analizador lógico, si hay uno a mano: CS bajo durante los
   16 ciclos de una palabra y alto entre palabras, SCLK real y reposo bajo.

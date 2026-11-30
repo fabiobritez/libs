@@ -26,8 +26,8 @@ revisa el driver.
 - Lo que no está en el datasheet se marca **"no especificado"**. No se completó
   nada con lo que "suelen" hacer los chips PMBus.
 - Los valores por defecto son los que el chip trae de fábrica (lo que dice el
-  datasheet). En la placa manda lo que haya guardado en la EEPROM de cada
-  chip: no hay que suponer que coinciden.
+  datasheet). En un chip dado manda lo que tenga guardado en su EEPROM: no
+  hay que suponer que coinciden.
 - Los nombres de comandos, bits y campos quedan en inglés, como en el
   datasheet.
 
@@ -59,17 +59,15 @@ H = a V_DD33, NC = al aire, L = a GND.
 - Rango posible con la base de fábrica: `0x5C` a `0x64`. La base se puede
   escribir con cualquier valor de 7 bits (`MFR_I2C_BASE_ADDRESS`, p33, se guarda
   en EEPROM), así que en general el rango es `base` a `base + 8`.
-- Las direcciones de la placa de referencia (`0x5C`, `0x5F`, `0x62`, y `0x5E` como
-  alternativa) caen todas en la tabla: `0x5C` = (L,L), `0x5F` = (NC,L),
-  `0x62` = (H,L), `0x5E` = (L,H). **El datasheet no decide cuál es la del
-  chip C.** Se puede saber leyendo el chip: `MFR_PADS` b[9:6] devuelve el
-  estado detectado de ASEL1 y ASEL0 (p69), y `MFR_I2C_BASE_ADDRESS` la base:
-  dirección = base + N. Las dos son lecturas no paginadas.
+- La dirección de un chip se puede saber leyéndolo, sin conocer el cableado:
+  `MFR_PADS` b[9:6] devuelve el estado detectado de ASEL1 y ASEL0 (p69), y
+  `MFR_I2C_BASE_ADDRESS` la base: dirección = base + N. Las dos son lecturas
+  no paginadas.
 - **Global `0x5B`**: "The LTC2975 always responds to its global address and the
   SMBus Alert Response address regardless of the state of its ASEL pins and the
   MFR_I2C_BASE_ADDRESS register" (p21). El datasheet solo dice eso. *Deducción*:
-  si los tres LTC2975 de la placa de referencia responden en `0x5B`, una escritura a esa
-  dirección les llega a los tres a la vez, y una lectura con más de un chip
+  con varios LTC2975 en un bus, todos responden en `0x5B`: una escritura a esa
+  dirección les llega a todos a la vez, y una lectura con más de un chip
   respondiendo es una colisión en el bus (no especificado qué pasa). El
   driver no tiene que usar `0x5B`.
 - **Alert Response `0x0C`**: el chip la soporta (`CAPABILITY` b[4], p83). El
@@ -241,8 +239,8 @@ Time SDA Will Be Released and Command Terminated":
 No hay mínimo especificado (la conversión a texto corrió la columna y parecía
 que 25 era el mínimo; en el PDF 25 está en TYP). **El valor de fábrica de
 `MFR_CONFIG_ALL_LTC2975` es `0x0F7B`, que tiene b[1] = 1: de fábrica el
-timeout es el largo (200 a 280 ms)**, no 25 a 35 ms. Lo que valga en la placa
-depende de su EEPROM.
+timeout es el largo (200 a 280 ms)**, no 25 a 35 ms. Lo que valga en un chip
+dado depende de su EEPROM.
 
 El datasheet recomienda el timeout largo para leer el fault log (p21, p45,
 p76).
@@ -1167,99 +1165,46 @@ issuing", p76), `MFR_FAULT_LOG_CLEAR` (175 ms ocupado, escribe EEPROM).
 
 ---
 
-## 8. Lo que usa el firmware hoy (placa de referencia)
+## 8. Exactitud de los umbrales y redondeo
 
-Codificación: L16 con exponente −13 y L11 con el exponente más chico que
-entra, redondeo al más cercano (empate al par), como `pmbus_l16_encode` y
-`pmbus_l11_encode`. Entre paréntesis, el valor que queda. Se verificó
-contra un valor por defecto del datasheet: 1,05 V → `0x219A` (p25).
-
-### Tensiones (L16, paginado, V)
-
-| Parámetro | Comando | × nominal | VDDC 0,55 V | VDDM 0,75 V | VDDA12 1,2 V | VDDA18 1,8 V |
-|---|---|---|---|---|---|---|
-| Nominal | `VOUT_COMMAND` (`0x21`) | 1 | `0x119A` (0,550049) | `0x1800` (0,750000) | `0x2666` (1,199951) | `0x399A` (1,800049) |
-| OV fault | `VOUT_OV_FAULT_LIMIT` (`0x40`) | 1,40 | 0,77 → `0x18A4` (0,770020) | 1,05 → `0x219A` (1,050049) | 1,68 → `0x35C3` (1,680054) | 2,52 → `0x50A4` (2,520020) |
-| OV warn | `VOUT_OV_WARN_LIMIT` (`0x42`) | 1,37 | 0,7535 → `0x181D` (0,753540) | 1,0275 → `0x20E1` (1,027466) | 1,644 → `0x349C` (1,644043) | 2,466 → `0x4EE9` (2,465942) |
-| UV warn | `VOUT_UV_WARN_LIMIT` (`0x43`) | 0,63 | 0,3465 → `0x0B17` (0,346558) | 0,4725 → `0x0F1F` (0,472534) | 0,756 → `0x1831` (0,755981) | 1,134 → `0x244A` (1,134033) |
-| UV fault | `VOUT_UV_FAULT_LIMIT` (`0x44`) | 0,60 | 0,33 → `0x0A8F` (0,329956) | 0,45 → `0x0E66` (0,449951) | 0,72 → `0x170A` (0,719971) | 1,08 → `0x228F` (1,079956) |
-| Margen alto | `VOUT_MARGIN_HIGH` (`0x25`) | 1,35 | 0,7425 → `0x17C3` (0,742554) | 1,0125 → `0x2066` (1,012451) | 1,62 → `0x33D7` (1,619995) | 2,43 → `0x4DC3` (2,430054) |
-| Margen bajo | `VOUT_MARGIN_LOW` (`0x26`) | 0,65 | 0,3575 → `0x0B71` (0,357544) | 0,4875 → `0x0F9A` (0,487549) | 0,78 → `0x18F6` (0,780029) | 1,17 → `0x2571` (1,170044) |
-| PG on | `POWER_GOOD_ON` (`0x5E`) | 0,96 | 0,528 → `0x10E5` (0,527954) | 0,72 → `0x170A` (0,719971) | 1,152 → `0x24DD` (1,151978) | 1,728 → `0x374C` (1,728027) |
-| PG off | `POWER_GOOD_OFF` (`0x5F`) | 0,94 | 0,517 → `0x108B` (0,516968) | 0,705 → `0x168F` (0,704956) | 1,128 → `0x2419` (1,128052) | 1,692 → `0x3625` (1,692017) |
-| Máximo | `VOUT_MAX` (`0x24`) | 1,8 | 0,99 → `0x1FAE` (0,989990) | 1,35 → `0x2B33` (1,349976) | 2,16 → `0x451F` (2,160034) | 3,24 → `0x67AE` (3,239990) |
-
-### Tiempos, temperatura y entrada (L11)
-
-| Parámetro | Comando | Valor | Código | Queda | Límites del datasheet |
-|---|---|---|---|---|---|
-| `TON_RISE` | `0x61`, paginado | 20 ms | `0xDA80` | 20,0 | ≤ 655 ms, paso 10 µs (p57) |
-| `TON_MAX` | `TON_MAX_FAULT_LIMIT` `0x62`, paginado | 30 ms | `0xDBC0` | 30,0 | ≤ 655 ms; 0 = sin límite (p57) |
-| OT fault | `OT_FAULT_LIMIT` `0x4F`, paginado | 100 °C | `0xEB20` | 100,0 | No especificado |
-| OT warn | `OT_WARN_LIMIT` `0x51`, paginado | 95 °C | `0xEAF8` | 95,0 | No especificado |
-| UT | `UT_FAULT_LIMIT` (`0x53`) o `UT_WARN_LIMIT` (`0x52`)? | −40 °C | `0xE580` | −40,0 | No especificado |
-| `VIN_ON` | `0x35`, no paginado | 3,1 V | `0xC31A` | 3,1015625 | Ver abajo |
-| `VIN_OFF` | `0x36`, no paginado | 2,9 V | `0xC2E6` | 2,8984375 | Ver abajo |
-
-### Dónde la configuración queda fuera de lo que el datasheet especifica
+Lo que el datasheet especifica, y lo que no, para los límites que escribe una
+aplicación.
 
 1. **Supervisor rápido (OV/UV fault) debajo de 0,8 V.** `TUE_VS` en alta
    resolución está especificado solo para 0,8 V ≤ V ≤ 3,8 V (±1,5 % de 0,8 a
-   1,5 V; ±1,0 % de 1,5 a 3,8 V) (p7). Quedan **fuera de la especificación**:
-   - VDDC: OV fault 0,77 V y UV fault 0,33 V.
-   - VDDM: UV fault 0,45 V (OV fault 1,05 V está dentro).
-   - VDDA12: UV fault 0,72 V.
-   
-   El chip acepta los valores; lo que no está garantizado es la exactitud.
-   Además, el supervisor tiene 4 mV/LSB (`Mfr_config_supervisor_resolution` =
-   0, el de fábrica, p38): el umbral real se cuantiza a pasos de 4 mV, sin
-   decir si redondea o trunca. Los avisos (OV/UV warn) los mide el ADC, cuyo
-   error está especificado también debajo de 1 V (±2,5 mV, p6).
-2. **`VIN_ON` 3,1 V y `VIN_OFF` 2,9 V.** El error de los umbrales
+   1,5 V; ±1,0 % de 1,5 a 3,8 V) (p7). Un umbral de falla debajo de 0,8 V se
+   acepta, pero su exactitud no está especificada. El supervisor tiene
+   4 mV/LSB (`Mfr_config_supervisor_resolution` = 0, el de fábrica, p38): el
+   umbral real se cuantiza a pasos de 4 mV, sin decir si redondea o trunca.
+   Los avisos (OV/UV warn) los mide el ADC, cuyo error está especificado
+   también debajo de 1 V (±2,5 mV, p6).
+2. **`VIN_ON` y `VIN_OFF` debajo de 4,5 V.** El error de los umbrales
    (`TUE_VIN_SNS`) está especificado solo desde 4,5 V (±2 % de 4,5 a 8 V, p7).
-   `V_IN_SNS` admite 0 a 15 V (p7), así que el valor se puede escribir, pero
-   su exactitud no está especificada. Si VIN_SNS está en el riel de 3,3 V
-   (chip alimentado por V_DD33 entre 3,13 y 3,47 V, p5), un `VIN_OFF` de
-   2,9 V y un `VIN_ON` de 3,1 V quedan a 0,2 V del nominal. Además,
-   `READ_IIN`, `READ_PIN` y `MFR_EIN` solo son válidos con 4,5 V ≤ V_IN_SNS ≤
-   15 V (nota 12, p10). Ver P3.
-3. **`VOUT_MAX` × 1,8 por encima de la falla OV × 1,40.** El datasheet no lo
-   prohíbe, pero `VOUT_MAX` es "Upper limit on the output voltage the unit can
-   command" (p25): con ×1,8 se puede comandar una tensión que dispara OV
-   fault. En VDDC, `VOUT_MAX` = 0,99 V para un núcleo de 0,55 V. Ver P2.
-4. **Márgenes ±35 % y OV +40 %.** No hay límite en el datasheet; el margen
-   real que se alcanza depende del DAC (1,38 o 2,65 V a fondo de escala) y de
-   los resistores externos (p94). Que sean anchos ya lo marca `ideas.md`.
+   `V_IN_SNS` admite 0 a 15 V (p7), así que un valor menor se puede escribir,
+   pero su exactitud no está especificada. Es el caso de un chip alimentado
+   solo por V_DD33 (3,13 a 3,47 V, p5) con VIN_SNS en ese mismo riel. Además,
+   `READ_IIN`, `READ_PIN` y `MFR_EIN` solo son válidos con 4,5 V ≤ V_IN_SNS ≤ 15 V (nota 12, p10).
+3. **`VOUT_MAX` por encima de la falla OV.** El datasheet no lo prohíbe, pero
+   `VOUT_MAX` es "Upper limit on the output voltage the unit can command"
+   (p25): si queda por encima de `VOUT_OV_FAULT_LIMIT`, se puede comandar una
+   tensión que dispara la falla OV.
+4. **Márgenes.** No hay límite en el datasheet; el margen real que se alcanza
+   depende del DAC (1,38 o 2,65 V a fondo de escala) y de los resistores
+   externos (p94).
 5. **`POWER_GOOD_OFF`** solo se usa si `Mfr_config_all_pwrgd_off_uses_uv` = 0.
-   Con el valor de fábrica (b[11] = 1), PWRGD baja con `VOUT_UV_FAULT_LIMIT`
-   (×0,60), no con ×0,94. Depende de la EEPROM de la placa.
-6. **UT −40 °C**: la lista del firmware no dice si es `UT_FAULT_LIMIT` o
-   `UT_WARN_LIMIT`. Si es solo el de falla, `UT_WARN_LIMIT` queda en su valor
-   (0 °C de fábrica) y por debajo de 0 °C habría un aviso con `ALERTB`. Ver P4.
-7. **Redondeo**: la diferencia entre el valor pedido y el codificado (tabla de
-   arriba). Para un umbral de sobretensión, quedar **arriba** es el lado menos
-   conservador (dispara más tarde); para uno de subtensión o de apagado,
-   quedar **abajo**. Las diferencias de L16 no pasan de medio LSB (0,061 mV),
-   muy por debajo del error del supervisor; las de L11 de `VIN_*` son de
-   1,6 mV.
-
-   | Umbral | VDDC | VDDM | VDDA12 | VDDA18 |
-   |---|---|---|---|---|
-   | OV fault (arriba = menos conservador) | +0,020 mV **menos** | +0,049 mV **menos** | +0,054 mV **menos** | +0,020 mV **menos** |
-   | OV warn (arriba = menos conservador) | +0,040 mV **menos** | −0,034 mV conservador | +0,043 mV **menos** | −0,058 mV conservador |
-   | UV warn (abajo = menos conservador) | +0,058 mV conservador | +0,034 mV conservador | −0,019 mV **menos** | +0,033 mV conservador |
-   | UV fault (abajo = menos conservador) | −0,044 mV **menos** | −0,049 mV **menos** | −0,029 mV **menos** | −0,044 mV **menos** |
-
-   - `VIN_ON` queda 1,56 mV arriba (3,1015625 V): conservador (pide más tensión
-     para habilitar).
-   - `VIN_OFF` queda 1,56 mV abajo (2,8984375 V): **menos conservador** (apaga
-     más tarde).
-   - PG on/off: con PG on, abajo = se afirma antes (menos conservador): VDDC
-     −0,046, VDDM −0,029, VDDA12 −0,022 mV; VDDA18 +0,027 mV. Con PG off, abajo
-     = se niega más tarde: VDDC −0,032, VDDM −0,044 mV; VDDA12 +0,052 y VDDA18
-     +0,017 mV.
-
-`TON_RISE` y `TON_MAX` están dentro de lo permitido, y `TON_MAX` > `TON_RISE`.
+   Con el valor de fábrica (b[11] = 1), PWRGD baja con `VOUT_UV_FAULT_LIMIT`,
+   no con `POWER_GOOD_OFF`. Depende de la EEPROM de cada chip.
+6. **`UT_WARN_LIMIT`** vale 0 °C de fábrica: si se escribe solo
+   `UT_FAULT_LIMIT`, por debajo de 0 °C hay un aviso con `ALERTB`.
+7. **Redondeo**: codificar redondea al más cercano (empate al par), como
+   `pmbus_l16_encode` y `pmbus_l11_encode`. Se verificó contra un valor por
+   defecto del datasheet: 1,05 V → `0x219A` (p25). En L16 la diferencia no
+   pasa de medio LSB (0,061 mV), muy por debajo del error del supervisor. En
+   L11, con el exponente más chico que entra, medio LSB es a lo sumo 1/1024
+   del valor: 3,1 V queda en 3,1015625 V (`0xC31A`) y 2,9 V en 2,8984375 V
+   (`0xC2E6`). Para un umbral de sobretensión, quedar **arriba** es el lado
+   menos conservador (dispara más tarde); para uno de subtensión o de
+   apagado, quedar **abajo**.
 
 ---
 
@@ -1487,14 +1432,14 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
 - **I7.** "Leer `MFR_FAULT_LOG` (255 bytes) puede pasar el timeout de SMBus":
   correcto para el timeout corto; el datasheet ofrece dos salidas (timeout
   largo, o leerlo por Command Plus con lecturas de palabra), y esta última
-  además evita el block read que ningún adaptador hace.
+  además evita el block read de SMBus, que depende del adaptador I2C (no
+  todos lo hacen).
 - **I8.** `PENDIENTES.md`: "`USER_DATA_04` es un registro de borrador sin efecto
   eléctrico (confirmarlo)": **confirmado**. "USER_DATA_03 and USER_DATA_04 are
   available for user scratchpad use" (p84). `USER_DATA_04` es no paginado (la
   prueba no necesita `PAGE`); `USER_DATA_03` es paginado. Se guarda en EEPROM
   solo si después alguien manda `STORE_USER_ALL`.
-- **I9.** Las direcciones de la placa de referencia y la de alternativa (`0x5E`) son todas
-  válidas; `MFR_PADS` las distingue (sección 1).
+- **I9.** Retirada (era sobre una placa); el número no se reutiliza.
 - **I10.** `ideas.md` §5 recomienda escanear con lecturas de un byte, como
   `i2cdetect -r`. En el LTC2975 eso es justamente el ejemplo de comando mal
   formado de `Status_cml_pmbus_fault`: "An address byte with read =1 received
@@ -1523,20 +1468,9 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
 
 ### 10.3 Preguntas para el dueño
 
-- **P1. Dirección del LTC2975 C**: ¿`0x62` (ASEL1 = H, ASEL0 = L) o `0x5E`
-  (ASEL1 = L, ASEL0 = H)? Se puede resolver leyendo `MFR_PADS` b[9:6] y
-  `MFR_I2C_BASE_ADDRESS` del chip que responda, sin escribir nada. ¿Lo
-  agregamos al programa de prueba?
-- **P2. `VOUT_MAX` = ×1,8 del nominal**, por encima de la falla OV (×1,40):
-  ¿es intencional? Con eso se puede comandar una tensión que dispara OV. ¿Se
-  deja como está o se baja por debajo de la OV?
-  **Resuelta el 2026-11-30**: el ejemplo usa ×1,40, igual a la falla OV.
-- **P3. `VIN_ON` 3,1 V / `VIN_OFF` 2,9 V**: ¿a qué está conectado VIN_SNS en la
-  placa, y cómo se alimentan los LTC2975 (V_PWR de 4,5 a 15 V, o V_DD33 a
-  3,3 V)? El datasheet especifica la exactitud de esos umbrales solo desde
-  4,5 V, e `READ_IIN`/`READ_PIN`/`MFR_EIN` no son válidos debajo de 4,5 V.
-- **P4. UT −40 °C**: ¿es `UT_FAULT_LIMIT`, `UT_WARN_LIMIT` o los dos? ¿Qué
-  valor lleva el otro?
+P1 a P4 y P13 se retiraron: eran sobre una placa, no sobre el chip. Sus
+números no se reutilizan.
+
 - **P5. Identificación**: ¿`init` acepta `MFR_SPECIAL_ID & 0xFFF0 == 0x0220`
   (criterio de Linux, tolera otras revisiones) o exige `0x0226` (lo único que
   dice el datasheet)? Propuesta: máscara `0xFFF0` y guardar el valor completo
@@ -1550,8 +1484,7 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
   espera con `poll_byte`? Aun leyendo `MFR_COMMON` primero, `init` no puede
   garantizar que no deja una falla BUSY (I11): ¿aceptamos la regla de releer
   `MFR_COMMON` ante un NACK y no dar `-ENODEV` en ese caso?
-- **P8. Fault log**: ¿el firmware lo usa? ¿Está `fault_log_enable` en 1 en las
-  EEPROM de la placa de referencia? Si el driver lo lee, ¿por block read (necesita
+- **P8. Fault log**: si el driver lo lee, ¿por block read (necesita
   `longer_pmbus_timeout` = 1) o por Command Plus (lecturas de palabra, no
   necesita block read)? Ojo: no está especificado que la lectura por Command
   Plus borre `Mfr_fault_log_status_ram` (p76 dice que solo lo borra un
@@ -1562,8 +1495,7 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
   escribir `MFR_EE_*`, `MFR_I2C_BASE_ADDRESS`, `MFR_COMMAND_PLUS`/
   `MFR_DATA_PLUS` (poke) y `RESTORE_USER_ALL`, o se excluyen de la tabla?
   Propuesta: excluirlos o marcarlos `REG_DANGER`.
-- **P10. `STORE_USER_ALL`**: ¿el firmware escribe la configuración en RAM en
-  cada arranque o la guarda en EEPROM? Si el driver ofrece guardar, ¿con qué
+- **P10. `STORE_USER_ALL`**: si el driver ofrece guardar en EEPROM, ¿con qué
   confirmación? (10 000 ciclos de escritura, y no con T_J > 85 °C.)
 - **P11. `CLEAR_FAULTS` y la historia de picos**: como un `CLEAR_FAULTS` a
   cualquier página borra los picos de VIN/IIN/PIN de todo el chip, ¿la
@@ -1571,9 +1503,6 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
   cada `CLEAR_FAULTS`?
 - **P12. LTC2972**: cerrada. El datasheet oficial (Rev. C) ya está en el
   repositorio de datasheets y la sección 11 sale de él.
-- **P13. LTC2972 en la placa de referencia**: ¿hay algún LTC2972 en la placa o en otra
-  placa que vaya a usar el driver? Si no lo hay, ¿el driver lo soporta igual
-  (tabla por modelo) aunque no se pueda probar en hardware?
 - **P14. Conflictos del datasheet del LTC2972** (D72-1 a D72-7): para los
   valores de fábrica en conflicto (`ON_OFF_CONFIG`, `MFR_RETRY_COUNT`) y el
   paginado en conflicto (`READ_IIN`/`READ_PIN` y sus picos, `MFR_DAC`), ¿se
@@ -1592,7 +1521,8 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
 
 ### 10.4 Qué conviene medir en la placa
 
-Todo con lecturas, salvo donde se dice. Con el firmware detenido.
+Todo con lecturas, salvo donde se dice. Sin otro programa usando el chip (por
+ejemplo, con el firmware detenido).
 
 - **M1.** `MFR_SPECIAL_ID` completo de cada chip (¿`0x0226`?), `CAPABILITY`,
   `PMBUS_REVISION`, `MFR_INFO` (bit de ECC).
@@ -1601,10 +1531,10 @@ Todo con lecturas, salvo donde se dice. Con el firmware detenido.
   ¿`0xFFFF`? Y `MFR_IOUT_PEAK` (`0x7C00`?).
 - **M3.** `MFR_CONFIG_ALL_LTC2975` de cada chip: `pec_en`,
   `longer_pmbus_timeout`, `pwrgd_off_uses_uv`, `fault_log_enable`.
-- **M4.** `MFR_PADS` y `MFR_I2C_BASE_ADDRESS`: dirección real del chip C, y el
-  nivel de los pines CONTROL, FAULTB y WP (`MFR_COMMON` b0).
-- **M5.** `WRITE_PROTECT` y el pin WP: si la placa tiene protección, las
-  escrituras del driver no van a hacer nada.
+- **M4.** `MFR_PADS` y `MFR_I2C_BASE_ADDRESS`: dirección que resulta de los
+  pines ASEL y de la base (¿es la que se usó?), y el nivel de los pines CONTROL, FAULTB y WP (`MFR_COMMON` b0).
+- **M5.** `WRITE_PROTECT` y el pin WP: si el chip tiene la protección activa,
+  las escrituras del driver no van a hacer nada.
 - **M6.** Block read de `MFR_EIN` con `max` exacto y con `max` de más:
   `STATUS_CML` antes y después (ya previsto en `pmbus_check -m`).
 - **M7.** Con `pec_en` = 0: lectura sin PEC y con PEC (ya previsto). Si
@@ -1619,7 +1549,7 @@ Todo con lecturas, salvo donde se dice. Con el firmware detenido.
 - **M11.** `STATUS_CML` después de leer un código no implementado (por ejemplo
   `0x04`): ¿marca `cmd_fault`?
 - **M12.** `ON_OFF_CONFIG`, `OPERATION`, `MFR_CONFIG_LTC2975` y los límites de
-  cada canal, para comparar con la configuración del firmware.
+  cada canal: la configuración que tiene guardada.
 - **M13.** Duración real de la lectura de `MFR_FAULT_LOG` a la frecuencia del
   bus, si se decide leerlo.
 - **M14.** Si se decide usar el fault log (con acuerdo: `MFR_FAULT_LOG_RESTORE`
@@ -1926,9 +1856,6 @@ deshabilitado:
 | Energía | `TUE_ETB` ±1,5 %, `TUE_EIN` ±2,5 % | **±1 %, ±2 %** | p72-8 |
 | VOUT_EN, AUXFAULTB, SHARE_CLK | Pull-up débil opcional a ≈ 12 V en VOUT_EN y AUXFAULTB | "The VOUT_EN[1:0], AUX_FAULTB, and SHARE_CLK pins are not affected by the voltage at the V_DDIO pin and should always be pulled up to V_DD33"; no hay datos de pull-up interno (solo corrientes de pull-down) | p72-8, p72-20 |
 | Límites programables | Ver 4 | Iguales, salvo `TON_DELAY`/`TOFF_DELAY` (13,1 s) | p72-58 |
-
-Para la placa de referencia (si alguna vez hay un LTC2972): los umbrales de VDDC (0,77 y
-0,33 V) quedarían con ±12 mV a 25 °C en vez de "no especificado".
 
 ### 11.6 Fault log
 

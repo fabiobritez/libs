@@ -489,7 +489,7 @@ placa, sobre un chip (`-a`), sabiendo quién y cómo va a borrar la marca:
 | `cml_overread=ok` / `SET(0x..)` (con `-m`) | El dato a decidir: si leer de más marca `STATUS_CML` y qué bits |
 | `poll for busy, 20 ms: ... ms, N reads` | Cuánto tardó y cuántas lecturas hizo la espera |
 | `another thread's read waits until the holder unlocks` FAIL | El bus tomado no excluye a otro hilo durante `poll_byte`: grave |
-| `page N: ...` (con `-p`) | Valores de cada canal. `VOUT_COMMAND` debería ser el nominal de cada canal (0,55, 0,75, 1,2, 1,8 V en la placa de referencia) |
+| `page N: ...` (con `-p`) | Valores de cada canal. `VOUT_COMMAND` debería ser el nominal de cada canal (0,55, 0,75, 1,2 y 1,8 V con los valores de referencia) |
 | `VOUT_COMMAND is not different on every page` | Dos canales tienen el mismo nominal: la prueba de hilos no puede ver un dato de la página equivocada por el valor; el control del tap sigue valiendo |
 | `threads: every value ...` o `... right after its own PAGE write` FAIL | Con `pec_en=0`: algún hilo recibió el dato de otra página, o una lectura no fue precedida por su `PAGE`. Grave |
 | `PAGE restored` y `page_restored=yes` | `PAGE` quedó como estaba |

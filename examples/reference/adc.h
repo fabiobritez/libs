@@ -1,6 +1,5 @@
 /*
- * Reference board analog inputs: the ADS7953 part of the example
- * application.
+ * Reference application: the ADS7953 part.
  */
 #ifndef REFERENCE_ADC_H
 #define REFERENCE_ADC_H
@@ -8,8 +7,8 @@
 #include "ads7953.h"
 
 /*
- * Puts the node in mode 0, which the chip needs (on the FPGA block it
- * already is, and nothing is written), and initializes dev. Sends no frame.
+ * Puts the node in mode 0, which the chip needs, and initializes dev.
+ * Sends no frame.
  */
 int adc_init(struct spi *bus, struct ads7953 *dev);
 

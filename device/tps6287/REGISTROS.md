@@ -70,11 +70,6 @@ resistencia y las mismas cuatro direcciones (ver D7: el datasheet no dice si
   capacidad parásita menor de 100 pF en VSET1/VSET2/FSET (p6); la nota de la
   tabla 8-8 pide menos de 30 pF y ningún camino de corriente parásito (p23,
   ver D8). La detección es un conversor «R2D» de dos pasos (p21).
-- **Placa de referencia** (`ideas.md` §6: `0x44`, `0x47`, `0x46` en `/dev/i2c-1`): las
-  tres están en la tabla. En LA0/HA0 eso quiere decir VSET2 = 6,2 kΩ a GND,
-  47 kΩ a V_IN y corto a V_IN, respectivamente. En `i2c-1` también están el
-  SX1509B (`0x3E`, `0x3F`) y el EMC2305 (`0x4D`): no se pisan con el rango
-  `0x44`–`0x47`.
 
 ### Identificador
 
@@ -124,8 +119,7 @@ Riesgos:
   (no responde, sección 3).
 - **Falso positivo realista**: un monitor de corriente o un sensor en
   `0x40`–`0x4F`. Un read byte a un registro de 16 bits devuelve su byte alto,
-  y con un riel de ~0,55 V una medición puede tener ceros justo en esos
-  bits. Las lecturas de `0xFE`/`0xFF` bajan ese riesgo, no lo eliminan.
+  y una medición baja puede tener ceros justo en esos bits. Las lecturas de `0xFE`/`0xFF` bajan ese riesgo, no lo eliminan.
 
 Sigue siendo una identificación **débil**: no hay ningún dato que identifique
 al chip, solo bits que tienen que valer 0. No hay nada mejor en el
@@ -139,7 +133,7 @@ datasheet.
 | `CONTROL1` (`0x01`) | Sí | R/W sin efecto de lectura (p41) |
 | `CONTROL2` (`0x02`) | Sí | Ídem (p42) |
 | `CONTROL3` (`0x03`) | Sí | Ídem (p43) |
-| `STATUS` (`0x04`) | **No** | Cada bit «reports whether ... occurred since the last time the STATUS register was read» y el chip lo borra al leer si la condición ya pasó (p27, p30, p44). Leerlo le roba el evento al firmware |
+| `STATUS` (`0x04`) | **No** | Cada bit «reports whether ... occurred since the last time the STATUS register was read» y el chip lo borra al leer si la condición ya pasó (p27, p30, p44). Leerlo le roba el evento a cualquier otro lector |
 | `0x05`–`0xFF` | Sí, según el datasheet | Devuelven `00h` (p36, p37); son reservadas solo para escritura (p39) |
 | Lectura suelta (sin puntero) | **No** | Lee el registro al que apunte el puntero interno, que puede ser `STATUS` (sección 3) |
 
@@ -186,7 +180,9 @@ VA0/VA1 no tienen interfaz y quedan fuera por definición. El driver no puede
 distinguir la variante leyendo: `VRANGE` y `DROOPEN` arrancan distinto
 (`VRANGE` `01` en LA0, 5 mV en HA0/JE2; `DROOPEN` = 1 solo en JE2), pero son
 R/W y alguien los pudo haber escrito. A lo sumo, `init` puede guardar lo que
-leyó.
+leyó. La librería se escribe y se prueba para la variante LA0
+(`TPS6287B30LA0`, rango de arranque `01`); las HA0 y JE2 comparten el mapa de
+registros pero arrancan en otro rango y a 0,8 V o más, y no se probaron.
 
 Otros chips con nombre parecido (la familia TPS6287x sin «B», por ejemplo)
 **no están cubiertos por este datasheet** y no se asume que sean compatibles.
@@ -300,18 +296,11 @@ Límites del chip sobre la salida, aparte del código: V_OUT recomendado entre
 ±0,8 % vale con V_IN ≥ V_OUT + 1,6 V y droop deshabilitado (p9). VOSNS
 aguanta hasta 1,8 V como máximo absoluto (p6).
 
-**Verificación de `ideas.md` §6**:
-
-| Afirmación | Resultado |
-|---|---|
-| `VSET = (V − 0,4) / paso` | **Se confirma** (tabla 8-4, p22; p40) |
-| El paso es 2,5 mV con el rango de `CONTROL2[3:2]` | **Se confirma, con condición**: `VRANGE` está en `CONTROL2[3:2]` según la tabla de registros (p42) y la sección 8.5.6 (p38), aunque p21 dice `CONTROL1` (D1). El paso es 2,5 mV solo con `VRANGE` = `01`, que es el rango de arranque de las **LA0** (p21). En HA0 y JE2 arranca en 5 mV |
-| Para 0,55 V, `VSET` vale 60 | **Se confirma con `VRANGE` = `01`**: 0,4 + 60 × 2,5 mV = 0,55 V. Con `10` o `11`, `VSET` = 60 da 0,70 V; con `00`, 0,475 V. Para 0,55 V hace falta 120 con `00` y 30 con `10`/`11` |
-
-*Deducción*: en una LA0 con VSET1 = 6,2 kΩ a GND y VSET2 = 47 kΩ a V_IN,
-el chip arranca en 550 mV y en `0x47` (tabla 8-5), y el `VSET` de reset
-sería 60 (`0x3C`). Las otras dos direcciones de la placa de referencia no tienen 550 mV
-entre sus opciones de arranque (sección 8).
+El paso depende del rango, y el rango de arranque depende de la variante:
+`01` (2,5 mV) en las LA0, 5 mV en las HA0 y JE2 (p21). *Deducción*: el mismo
+código es otra tensión en otro rango; por ejemplo, `VSET` = 60 da 0,475 V
+con `00`, 0,55 V con `01` y 0,70 V con `10`/`11`, y 0,55 V es 120 con `00`,
+60 con `01` y 30 con `10`/`11`.
 
 Ejemplos del datasheet: los únicos códigos explícitos son los de la JE2
 (tabla 8-8, p23): `VSET` = `0x50` (80) → 800 mV y `0x5F` (95) → 875 mV, que
@@ -357,7 +346,7 @@ habilitar (ver D10).
 transitions from one output voltage setting to another, the output voltage
 can temporarily exceed the limits of the window comparator and pull the PG
 pin low» (p29), salvo con `PGBLNKDVS` = 1, que el chip trae en 0 (p43).
-*Deducción*: de 0,55 a 0,60 V a 1,25 mV/µs son 40 µs, del orden del
+*Deducción*: un cambio de 50 mV a 1,25 mV/µs son 40 µs, del orden del
 deglitch de PG (34–46 µs, p9), así que un cambio chico ya puede bajar PG.
 Si `PBUV`/`PBOV` de `STATUS` también se marcan durante un DVS: no queda
 claro en la figura 8-14 (p29), es una sospecha a medir.
@@ -414,8 +403,7 @@ Efectos, abreviaturas:
   pulldown de EN).
 - `PG`: puede bajar el pin PG (p29): durante un DVS con `PGBLNKDVS` = 0, y
   siempre con el chip «disabled», «in soft start» o «in HICCUP mode». Si PG
-  va a la FPGA, a un secuenciador o a un supervisor, eso dispara una
-  reacción del sistema.
+  va a un circuito que lo vigila, eso dispara una reacción del sistema.
 - `MODO`: cambia el modo de operación (PWM/PSM, SSC, fase, droop).
 - `RES`: tiene bits reservados.
 
@@ -553,7 +541,7 @@ de una salida fuera de la ventana mientras dura (p29, p43).
 
 | Lectura | Efecto |
 |---|---|
-| `STATUS` (`0x04`) | Borra los bits de eventos cuya condición ya pasó (p27, p30, p44). Otro lector (el firmware) pierde el evento |
+| `STATUS` (`0x04`) | Borra los bits de eventos cuya condición ya pasó (p27, p30, p44). Otro lector pierde el evento |
 | Lectura suelta (sin puntero) | Lee el registro al que apunte el chip; si es `STATUS`, lo borra (*deducción*, sección 3) |
 
 Los demás registros no tienen efecto de lectura.
@@ -576,29 +564,25 @@ Los demás registros no tienen efecto de lectura.
   solo de esos tres campos). *Deducción*: la relectura ya muestra el valor
   nuevo aunque la salida no llegó.
 - Olvidar el pin PG: escribir `VSET` (con `PGBLNKDVS` = 0), `SWEN` = 0 o
-  `RESET` = 1 pueden bajar PG (p29). Si PG va a la FPGA, a un secuenciador o
-  a un supervisor, la «prueba» dispara una reacción del sistema (P11).
+  `RESET` = 1 pueden bajar PG (p29). Si PG va a un circuito que lo
+  vigila, la «prueba» dispara una reacción del sistema.
 
-### 7.6 Límites absolutos para una carga de 0,55 V nominal
+### 7.6 Límites absolutos
 
-El datasheet no dice cuánto aguanta la carga: eso sale del datasheet del
-procesador (pregunta P2). Lo que sí sale del datasheet es qué tensión pone
+El datasheet no dice cuánto aguanta la carga: eso sale del datasheet de la
+carga (pregunta P2). Lo que sí sale del datasheet es qué tensión pone
 cada combinación. `VSET` pone más de `V_lim` cuando
-`VSET > (V_lim − 0,4 V) / paso`:
+`VSET > (V_lim − 0,4 V) / paso`. Ejemplo con 0,55 V:
 
-| `VRANGE` | Máximo posible | `VSET` para 0,55 V | Pasa 0,60 V desde | Pasa 0,70 V desde | Pasa 0,77 V desde |
-|---|---|---|---|---|---|
-| `00` (1,25 mV) | 0,71875 V | 120 (`0x78`) | 161 (`0xA1`) | 241 (`0xF1`) | nunca |
-| `01` (2,5 mV) | 1,0375 V | 60 (`0x3C`) | 81 (`0x51`) | 121 (`0x79`) | 149 (`0x95`) |
-| `10`, `11` (5 mV) | 1,675 V | 30 (`0x1E`) | 41 (`0x29`) | 61 (`0x3D`) | 75 (`0x4B`) |
-
-(0,77 V es solo una referencia: ×1,40 de 0,55 V, el factor que usa el
-firmware para la falla OV del LTC2975 en `ideas.md` §6; no es un dato de
-este chip.)
+| `VRANGE` | Máximo posible | `VSET` para 0,55 V | Pasa 0,60 V desde | Pasa 0,70 V desde |
+|---|---|---|---|---|
+| `00` (1,25 mV) | 0,71875 V | 120 (`0x78`) | 161 (`0xA1`) | 241 (`0xF1`) |
+| `01` (2,5 mV) | 1,0375 V | 60 (`0x3C`) | 81 (`0x51`) | 121 (`0x79`) |
+| `10`, `11` (5 mV) | 1,675 V | 30 (`0x1E`) | 41 (`0x29`) | 61 (`0x3D`) |
 
 *Deducción* sobre los casos peligrosos:
 
-- `VSET` = 60 (el valor correcto en `01`) con `VRANGE` = `10`/`11` da
+- `VSET` = 60 (0,55 V en `01`) con `VRANGE` = `10`/`11` da
   **0,70 V** (+27 %). Es lo que pasa si alguien cambia el rango y escribe
   `VSET` sin recalcular, o si el chip es una HA0/JE2 y se escribe 60
   creyendo que el paso es 2,5 mV.
@@ -608,8 +592,7 @@ este chip.)
   0,875 V (sección 8).
 - Con droop habilitado, la salida queda hasta 12 mV sobre lo pedido sin
   carga (p9, p25).
-- El único rango cuyo máximo queda cerca de 0,55 V es `00` (0,71875 V): ver
-  P3.
+- El rango de máximo más bajo es `00` (0,71875 V): ver P3.
 
 ---
 
@@ -744,12 +727,10 @@ JE2 (tabla 8-8, p23; códigos dados por el datasheet):
 | Corto a V_IN | `0x5F` | `0x46` | 875 mV |
 | 47 kΩ a V_IN | `0x50` | `0x47` | 800 mV |
 
-*Deducción* para la placa de referencia: con LA0, las opciones de arranque de cada
-dirección son `0x44` → 425/525/625/725 mV, `0x47` → 450/550/650/750 mV,
-`0x46` → 475/575/675/775 mV. Solo `0x47` puede arrancar en 550 mV: o las
-otras dos arrancan en 525 y 575 mV y el firmware las corrige, o el firmware
-escribe `VSET` con EN bajo, o la placa no es como se supone (P1). Con HA0 o
-JE2, los tres arrancarían en 0,8 V o más, sobre una carga de 0,55 V.
+*Deducción*: en LA0 y HA0 cada dirección admite cuatro tensiones de
+arranque, una por cada valor de VSET1. Con LA0: `0x44` → 425/525/625/725 mV,
+`0x45` → 400/500/600/700 mV, `0x46` → 475/575/675/775 mV y `0x47` →
+450/550/650/750 mV.
 
 ---
 
@@ -776,15 +757,14 @@ Para más adelante, solo cuando un uso lo pida:
 
 Notas:
 
-- Lo que reproduce al firmware de hoy (`ideas.md` §9) es probablemente solo
-  `set_vout` y `get_vout`.
 - `set_vout` puede bajar PG durante el DVS (sección 4): el header lo dice.
 - `read_status` usa `read_` porque devuelve eventos y no configuración, pero
   **su lectura borra**: el nombre tiene que dejarlo claro en el header.
 - No hay medición de tensión, corriente ni temperatura: «leer la tensión»
   es leer la pedida. La medida real está en otro chip de la placa, si lo hay.
-- `set_vout` no recibe límites de la placa: los límites en % del nominal son
-  de la aplicación (`ideas.md` §3). El driver solo garantiza que el código
+- `set_vout` no recibe límites: el datasheet del regulador no da cuánto
+  aguanta la carga (sección 7.6), así que los límites son de la aplicación
+  (`ideas.md` §3). El driver solo garantiza que el código
   corresponde a la tensión pedida en el rango que el chip tiene **en ese
   momento**.
 - Cambiar de rango, `RESET`, `DROOPEN` y `SINGLE` quedan fuera de la capa
@@ -834,7 +814,7 @@ Con eso el descriptor no necesita campos nuevos para este chip.
   (`tps6287_get_vout`/`tps6287_set_vout`) y en `read_value`/`write_value` de
   `VSET`, que leen `CONTROL2` cada vez, bajo el mismo `i2c_lock` que `VSET`.
   Nada se guarda en la instancia: un rango guardado queda viejo después de un
-  `RESET`, un POR o una escritura del firmware, y un `encode` con el rango
+  `RESET`, un POR o una escritura de otro maestro, y un `encode` con el rango
   viejo pone otra tensión.
 - **Sin registro virtual** (tipo `VOUT`): inventaría un código fuera de
   `0x00`–`0x04`, y una herramienta que lo use con `write_reg` lo
@@ -881,13 +861,12 @@ el primer driver):
   lo pone en `CONTROL2` b[3:2] (p42), igual que la sección 8.5.6 («the
   VRANGE bit in the CONTROL2 register», p38) y la descripción de `VSET` («the
   range-setting bits in the CONTROL2 register», p40). En `CONTROL1` b[1:0]
-  está `VRAMP`. **Decisión: `CONTROL2` b[3:2]**, que es también lo que dice
-  `ideas.md`. Escribir `CONTROL1` creyendo que es el rango cambiaría la
+  está `VRAMP`. **Decisión: `CONTROL2` b[3:2]**. Escribir `CONTROL1` creyendo que es el rango cambiaría la
   pendiente.
 - **D2. `VRAMP` por defecto**: `00` (10 mV/µs) en la tabla de registros
   (p41); «0b10 (default)» (1,25 mV/µs) en la tabla 8-9 (p24). El título
   `2Xh` admite los dos (`0x28` o `0x2A`). No se decide: hay que leerlo en
-  la placa (M2). Es un factor 8 en la velocidad de los cambios.
+  un chip (M2). Es un factor 8 en la velocidad de los cambios.
 - **D3. `SSTIME` por defecto en LA0**: 770 µs (`01`) según p20; 1 ms según la
   tabla 4-1 (p3), la tabla de registros (`10`, p42) y la de características
   («CONTROL2[1:0] = 10, default», p8). Leerlo (M2).
@@ -943,11 +922,6 @@ el primer driver):
 
 ### 11.2 Diferencias con `ideas.md` y la documentación del proyecto
 
-- `ideas.md` §6 se confirma con `VRANGE` = `01` (sección 4). Esa condición no
-  está escrita en `ideas.md`: si el chip es una HA0/JE2, o si alguien cambió
-  el rango, «paso 2,5 mV» y «60 = 0,55 V» son falsos.
-- `ideas.md` dice «TPS6287»; el datasheet es de la familia TPS6287B**xx**.
-  No se sabe qué número de parte y sufijo exactos hay en la placa (P1).
 - `bus/i2c/LEEME.md` (escaneo de `i2c_check`): lee `VSET` en `0x44`, `0x46` y
   `0x47`, que es seguro. Pero `0x45` también es una dirección posible del
   TPS6287Bxx y ahí `i2c_check` hace una lectura suelta («cualquier otra»):
@@ -958,69 +932,41 @@ el primer driver):
 
 ### 11.3 Preguntas para el dueño
 
-- **P1. Número de parte exacto** de los tres reguladores de la placa de referencia (la
-  marca del encapsulado dice, por ejemplo, `7B20LA0`, p65–p67). LA0, HA0 o
-  JE2 cambia el rango de arranque, la tensión de arranque y si `VSET` = 60 es
-  0,55 V. ¿Hay esquemático con las resistencias de VSET1/VSET2?
-  **Respuesta del dueño:** la variante que se usa en general es
-  `TPS6287B30LA0WRZVR`: 30 A, sufijo **LA0**. Arranca en el rango `01`
-  (paso de 2,5 mV, 0,4 a 1,0375 V), donde `VSET` = 60 es 0,55 V. El driver
-  se escribe y se prueba para esa variante; las HA0 y JE2 comparten el mapa
-  de registros pero arrancan en otro rango y a 0,8 V o más, y no se
-  probaron. Sigue sin saberse qué resistencias de VSET1/VSET2 tiene cada
-  placa.
-- **P2. Tensión máxima que soporta la carga** (VDDC de los DSP): el
-  datasheet del regulador no la da. ¿El driver o la aplicación deben poner
+P1, P5, P6 y P11 a P13 se retiraron: eran sobre una placa o sobre el
+firmware. Esos números no se reutilizan.
+
+- **P2. Tensión máxima que soporta la carga**: el datasheet del regulador
+  no la da. ¿El driver o la aplicación deben poner
   un tope de `VSET`?
 - **P3. Cambio de rango**: ¿el driver lo ofrece? Propuesta: no con la salida
   encendida, y `set_vout` nunca cambia el rango. Como alternativa de
-  seguridad, ¿conviene trabajar en `VRANGE` = `00` (máximo 0,71875 V,
-  `VSET` = 120 para 0,55 V)? Cambiarlo es una escritura sobre una tensión
+  seguridad, ¿conviene trabajar en `VRANGE` = `00` (máximo 0,71875 V)?
+  Cambiarlo es una escritura sobre una tensión
   real y es decisión del dueño.
 - **P4. Identificación**: ¿se acepta una identificación débil (`0xFE` y
   `0xFF` en `00h`, `RESET` en 0 y bits reservados en 0, sección 1)? ¿`init`
   da `-ENODEV` solo por un bit reservado en 1, sabiendo que no está
   garantizado?
-- **P5. Firmware actual**: ¿qué escribe hoy en cada chip (solo `VSET`?), en
-  qué orden, y con EN alto o bajo? ¿Toca `CONTROL1`–`CONTROL3`?
-- **P6. EN**: ¿está atado a V_IN o lo maneja algo (FPGA, otro chip)? Con EN
-  fuera del bus, la librería no puede saber si la salida está encendida. Si
-  está atado, una HA0/JE2 arranca en su tensión de pines sin ventana para
-  escribir antes (sección 8, D10).
-  **Respuesta del dueño:** depende de la placa: a veces va fijo y a veces lo
-  maneja otro pin. El driver no puede suponer ninguno de los dos casos.
 - **P7. Codificación de `VSET`**: ¿`encode` redondea al más cercano (como en
   `pmbus`) o hacia abajo (lo más conservador para una tensión de núcleo), o
   exige un múltiplo exacto del paso?
 - **P8. `decode`/`encode` de `VSET`**: cuál de las opciones de la sección 10
   (lo decide el orquestador al cerrar el contrato).
 - **P9. Esperas**: después de `set_vout`, ¿la aplicación espera la rampa
-  (calculada con `VRAMP`) o no hace falta en este uso?
+  (calculada con `VRAMP`) o no hace falta?
 - **P10. `0x45` en `i2c_check`**: ¿se agrega a la tabla de lecturas seguras
   como posible TPS6287Bxx (lectura de `VSET`), para no hacer ahí una lectura
   suelta?
-- **P11. PG**: ¿quién mira el PG de cada regulador (FPGA, secuenciador,
-  supervisor) y qué hace si baja? Un `set_vout`, un `SWEN` = 0 o un `RESET`
-  pueden bajarlo (p29).
-  **Respuesta del dueño:** depende de la placa: a veces va solo a un LED y a
-  veces a un LED y a un pin que lo monitorea. Qué pasa si baja es asunto de
-  la aplicación, no del driver. El driver documenta qué operaciones pueden
-  bajarlo.
-- **P12. V_IN de los reguladores**: limita V_OUT a V_IN − 1,5 V (p6), y la
-  exactitud de ±0,8 % pide V_IN ≥ V_OUT + 1,6 V (p9).
-- **P13. Supervisión**: ¿el supervisor de la placa vigila estas tensiones de
-  núcleo? Si lo hace, su umbral de sobretensión es el límite real de la
-  sección 7.6.
 
 ### 11.4 Qué conviene medir en la placa
 
-Todo con lecturas de un registro con puntero (`i2c_read_byte`), con el
-firmware detenido, salvo donde se dice.
+Todo con lecturas de un registro con puntero (`i2c_read_byte`), sin otro
+maestro usando el bus, salvo donde se dice. M5 se retiró (era sobre una
+placa); el número no se reutiliza.
 
-- **M1.** `VSET`, `CONTROL1`, `CONTROL2` y `CONTROL3` de los tres chips
-  (`0x44`, `0x46`, `0x47`), recién encendida la placa y antes de que el
-  firmware escriba nada si se puede, y otra vez con el firmware ya corrido.
-  Da el rango real, la tensión de arranque y si el firmware cambia algo.
+- **M1.** `VSET`, `CONTROL1`, `CONTROL2` y `CONTROL3` de cada chip, recién
+  encendido y antes de cualquier escritura. Da el rango real y la tensión
+  de arranque.
 - **M2.** De esa lectura: `VRAMP` (`CONTROL1` b[1:0], D2), `SSTIME`
   (`CONTROL2` b[1:0], D3), `VRANGE` (D4) y `DROOPEN` (`CONTROL3` b2: 1 sugiere
   una JE2).
@@ -1028,18 +974,16 @@ firmware detenido, salvo donde se dice.
   lean en 0 (identificación propuesta).
 - **M4.** Lectura de `0xFE` y `0xFF`: ¿`0x00` como dice el datasheet (p36,
   p37)?
-- **M5.** Que `0x45` no responda (o qué hay ahí), con una lectura de `VSET`,
-  no suelta.
 - **M6.** Tensión real de cada salida con un multímetro, para comparar con
   `0,4 + VSET × paso`.
-- **M7.** `STATUS` de cada chip, **solo con acuerdo** (borra eventos que el
-  firmware podría querer ver): dos lecturas seguidas, para ver qué bits
+- **M7.** `STATUS` de cada chip, **solo con acuerdo** (borra eventos que
+  otro lector podría querer ver): dos lecturas seguidas, para ver qué bits
   siguen activos.
 - **M8.** Con acuerdo y con escrituras (cambia una tensión real): un
   `set_vout` de un paso (2,5 mV) y su vuelta, leyendo `VSET` y midiendo la
   salida. Primero con el multímetro; con osciloscopio si se quiere ver la
   rampa. Mirar también PG durante el cambio (¿baja?) y, con acuerdo,
-  `STATUS` antes y después (¿marca `PBUV`/`PBOV` un DVS?). Solo después de
-  responder P11.
+  `STATUS` antes y después (¿marca `PBUV`/`PBOV` un DVS?). Solo sabiendo
+  a qué va el pin PG de ese regulador (p29).
 - **M9.** Con acuerdo: si el TPS6287Bxx estira el reloj o deja el bus trabado
   ante una transacción cortada (el datasheet no lo especifica).

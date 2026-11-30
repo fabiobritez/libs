@@ -1,6 +1,5 @@
 /*
- * Reference board core supplies: the TPS6287 part of the example
- * application.
+ * Reference application: the TPS6287 part.
  */
 #ifndef REFERENCE_VCORE_H
 #define REFERENCE_VCORE_H
@@ -13,7 +12,7 @@
 int vcore_init(struct i2c *bus, struct tps6287 regs[VC_RAILS]);
 
 /*
- * What the firmware does today: every rail to its nominal, in the order of
+ * The reference configuration: every rail to its nominal, in the order of
  * vc_rails. The code written depends on the range each chip has. It stops
  * at the first error (-ERANGE: the nominal does not fit that chip's range)
  * and returns it: that rail and the ones after it are not written.

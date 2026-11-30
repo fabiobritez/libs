@@ -1,12 +1,11 @@
 /*
- * Reference board core supplies: the TPS6287 part of the example
- * application.
+ * Reference application: the TPS6287 part.
  *
- * vcore_configure() leaves every regulator at its nominal, which is what
- * the firmware does today (ideas.md section 6), with tps6287_set_vout and
- * nothing else: it does not change the range, the ramp or the enable. The
- * output follows with a ramp, and the change can pull the PG pin low for a
- * moment; what that means for the board is the application's business.
+ * vcore_configure() leaves every regulator at its nominal, with
+ * tps6287_set_vout and nothing else: it does not change the range, the
+ * ramp or the enable. The output follows with a ramp, and the change can
+ * pull the PG pin low for a moment; what that means for the board is the
+ * application's business.
  */
 #include <stdio.h>
 

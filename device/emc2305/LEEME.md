@@ -371,9 +371,9 @@ en sus headers de hardware), como pide `docs/LAB.md`:
 
 1. **Qué placas** de las disponibles en el laboratorio tienen EMC2305.
 2. Para cada una, **en qué bus y en qué dirección** está. El EMC2305 solo
-   puede estar en `0x2C`, `0x2D`, `0x2E`, `0x2F`, `0x4C` o `0x4D`. Por
-   defecto el programa usa el bus 1 y `0x4D`, los de la placa de
-   referencia. Si hay que habilitar algo antes (un traductor de nivel, un
+   puede estar en `0x2C`, `0x2D`, `0x2E`, `0x2F`, `0x4C` o `0x4D`. El
+   programa usa por defecto el bus 1 y `0x4D`; según la placa se cambian
+   con `-b` y `-a`. Si hay que habilitar algo antes (un traductor de nivel, un
    enable), anotarlo: el programa no lo hace.
 3. **Cuántos ventiladores hay conectados y en qué canales** (1 a 5). No se
    sabe: buscar en el firmware.
@@ -648,9 +648,9 @@ cada una relee el drive y lo compara.
 Qué puede pasar en el chip: en modo directo, con el mismo valor y sin rampa
 ni spin-up en curso, *se deduce* que el drive no cambia (no hay diferencia
 que aplicar, p19, ni paso desde 0, p18); el datasheet no lo dice. Si el
-watchdog de encendido todavía estaba armado (el firmware nunca escribió el
-drive ni habilitó el algoritmo), esta escritura **lo desarma** (p19). Todo
-es RAM del chip.
+watchdog de encendido todavía estaba armado (desde el encendido nadie
+escribió el drive ni habilitó el algoritmo), esta escritura **lo desarma**
+(p19). Todo es RAM del chip.
 
 ```sh
 ./emc2305_check$S -d N OPC > emc_d.txt 2>&1; echo "exit=$?" >> emc_d.txt
