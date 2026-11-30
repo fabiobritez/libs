@@ -1,11 +1,11 @@
 /*
  * Reference board description. Read it next to the schematic.
  *
- * The values reproduce the current firmware configuration as it is
- * (ideas.md section 6). Several of the LTC2975 ones are outside what its
- * datasheet specifies: device/ltc297x/REGISTROS.md, sections 8 and 10,
- * lists each case and the open question. They are kept as they are until
- * the board owner answers.
+ * These are reference values: every application sets its own. They start
+ * from the firmware configuration (ideas.md section 6); only VOUT_MAX
+ * differs.
+ * Several of the LTC2975 ones are outside what its datasheet specifies:
+ * device/ltc297x/REGISTROS.md, section 8, lists each case.
  */
 #include "board.h"
 
@@ -43,12 +43,13 @@ const struct pm_rail pm_rails[PM_RAILS] = {
 /*
  * REGISTROS.md section 8: the fast supervisor (OV and UV fault) is only
  * specified from 0.8 V, so the VDDC and VDDM fault limits and the VDDA12
- * UV fault have no specified accuracy; VOUT_MAX x1.8 lets the channel be
- * commanded above its OV fault (P2); margins of +-35 % are wide.
+ * UV fault have no specified accuracy; margins of +-35 % are wide.
+ * VOUT_MAX equals the OV fault limit, so that no command goes above it
+ * (the firmware had x1.8).
  * POWER_GOOD_OFF only matters with pwrgd_off_uses_uv = 0 (section 8.5).
  */
 const struct pm_vout_factors pm_vout_factors = {
-	1.80f,	/* max */
+	1.40f,	/* max */
 	1.40f,	/* ov_fault */
 	1.37f,	/* ov_warn */
 	0.63f,	/* uv_warn */

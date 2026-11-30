@@ -167,9 +167,11 @@ Sirven para los ejemplos y la prueba en la placa:
 
 Configuración actual del firmware para cada canal del LTC2975:
 
-- Límites en función del nominal: OV fault ×1,40, OV warn ×1,37, UV warn ×0,63, UV fault ×0,60, margin ×1,35 y ×0,65, power good ×0,96 y ×0,94, `VOUT_MAX` ×1,8.
+- Límites en función del nominal: OV fault ×1,40, OV warn ×1,37, UV warn ×0,63, UV fault ×0,60, margin ×1,35 y ×0,65, power good ×0,96 y ×0,94, `VOUT_MAX` ×1,8 (el ejemplo usa ×1,40, igual a la falla OV: decisión del 2026-11-30).
 - `TON_RISE` 20 ms, `TON_MAX` 30 ms, OT 100 y 95 °C, UT −40 °C, `VIN_ON` 3,1 V y `VIN_OFF` 2,9 V.
 - Nominales: VDDC 0,55 V, VDDM 0,75 V, VDDA12 1,2 V, VDDA18 1,8 V.
+
+Todos son valores de referencia de una aplicación: van en el ejemplo, nunca fijos en una librería. Una librería solo fija lo que sale del datasheet de su chip.
 
 TPS6287: la variante que se usa en general es `TPS6287B30LA0WRZVR` (30 A, sufijo LA0). `VSET = (V - 0,4) / paso`. El paso depende del rango de `CONTROL2[3:2]`: es 2,5 mV en el rango `01`, que es con el que arranca la LA0, y ahí `VSET` vale 60 para 0,55 V. En otro rango, ese mismo 60 es 0,475 V o 0,70 V: toda conversión entre `VSET` y voltios lee antes el rango del chip. El pin EN a veces va fijo y a veces lo maneja otro pin. El pin PG a veces va solo a un LED y a veces además a un pin que lo monitorea; cambiar la tensión por I2C puede bajarlo un instante, y qué se hace con eso es asunto de la aplicación.
 

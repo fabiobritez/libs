@@ -1530,6 +1530,7 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
 - **P2. `VOUT_MAX` = ×1,8 del nominal**, por encima de la falla OV (×1,40):
   ¿es intencional? Con eso se puede comandar una tensión que dispara OV. ¿Se
   deja como está o se baja por debajo de la OV?
+  **Resuelta el 2026-11-30**: el ejemplo usa ×1,40, igual a la falla OV.
 - **P3. `VIN_ON` 3,1 V / `VIN_OFF` 2,9 V**: ¿a qué está conectado VIN_SNS en la
   placa, y cómo se alimentan los LTC2975 (V_PWR de 4,5 a 15 V, o V_DD33 a
   3,3 V)? El datasheet especifica la exactitud de esos umbrales solo desde

@@ -15,10 +15,6 @@ Cómo leer la columna "Quién":
 
 | # | Duda | Quién |
 |---|---|---|
-| 1 | `VOUT_MAX` del LTC2975 está en ×1,8 del nominal, por encima de la falla de sobretensión (×1,40). ¿Es a propósito? | Dueño |
-| 2 | `VIN_ON` y `VIN_OFF` del LTC2975 en 3,1 y 2,9 V: el chip especifica su exactitud desde 4,5 V. ¿Cómo están conectados VIN_SNS y la alimentación del chip? | Dueño |
-| 3 | Los límites de las tensiones de núcleo (0,77 y 0,33 V) quedan fuera del rango donde el supervisor rápido del LTC2975 tiene exactitud especificada (0,8 a 3,8 V). ¿Se acepta? | Dueño |
-| 4 | El −40 °C del LTC2975: ¿es el límite de falla, el de aviso o los dos? El ejemplo lo toma como el de falla | Dueño / Firmware |
 | 5 | ¿`i2c` ofrece una función que diga si un error fue un NACK? Quedó en esperar a que una librería la necesite. `ltc297x` reconoce el NACK por su cuenta (tres códigos) | Dueño |
 | 6 | Tap y corte en `spi` y `mmio`: hoy solo los tiene `i2c`. ¿Los va a necesitar la herramienta de bring-up? | Dueño |
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
@@ -75,6 +71,20 @@ Cómo leer la columna "Quién":
   es una trama de 16 bits. Con transferencias de 8 bits cada byte saldría
   como una trama propia: en ese nodo solo se usa la transferencia de 16 bits
   de `spi`.
+
+## Respondidas
+
+Criterio del dueño (2026-11-30): una librería solo fija lo que sale del
+datasheet de su chip. Lo que depende de la aplicación (tensiones, límites,
+direcciones, nombres) va en la aplicación; en este repositorio, en el
+ejemplo, como valores de referencia que cada aplicación cambia.
+
+| # | Duda | Respuesta |
+|---|---|---|
+| 1 | `VOUT_MAX` del LTC2975 en ×1,8 del nominal, por encima de la falla de sobretensión | Va en ×1,40, igual a la falla. Cambiado en el ejemplo |
+| 2 | `VIN_ON` y `VIN_OFF` del LTC2975 en 3,1 y 2,9 V, debajo de los 4,5 V desde donde el chip especifica su exactitud | Valor de referencia del ejemplo: lo fija cada aplicación. El aviso queda comentado junto al valor |
+| 3 | Límites de las tensiones de núcleo fuera del rango con exactitud especificada del supervisor rápido | Ídem |
+| 4 | El −40 °C del LTC2975: ¿falla, aviso o los dos? | Ídem. El ejemplo lo toma como el de falla |
 
 ## Esperando documentación
 
