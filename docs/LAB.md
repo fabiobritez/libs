@@ -55,6 +55,8 @@ resultados.
 |---|---|---|
 | Transportes (`i2c`, `spi`, `mmio`, `pmbus`) | [`PRUEBA_EN_PLACA.md`](PRUEBA_EN_PLACA.md) | Corrida una vez; ver [`PENDIENTES.md`](../PENDIENTES.md) |
 | `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | Sin correr |
+| `device/max31730` (MAX31730) | [`device/max31730/LEEME.md`](../device/max31730/LEEME.md), sección 7 | Sin correr |
+| `device/tps6287` (TPS6287B, variante LA0) | [`device/tps6287/LEEME.md`](../device/tps6287/LEEME.md), sección 8 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".

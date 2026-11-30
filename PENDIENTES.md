@@ -12,8 +12,8 @@ Estado al 2026-11-29.
 | `bus/mmio` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/pmbus` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `device/ltc297x` 0.1.0 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca) | dos pasadas, aplicadas | **pendiente**: guía en `device/ltc297x/LEEME.md`, sección 7 |
-| `device/max31730` | pendiente | | |
-| `device/tps6287` | pendiente | | |
+| `device/max31730` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/max31730/LEEME.md`, sección 7 |
+| `device/tps6287` 0.1.0 | listo, para la variante LA0 (las demás no se probaron) | hecha y aplicada | **pendiente**: guía en `device/tps6287/LEEME.md`, sección 8 |
 | SX1509B, EMC2305, Si5351, AD5593R, ADS7953 | pendiente | | |
 
 ## Resultado en la placa (2026-11-29)
