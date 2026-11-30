@@ -100,9 +100,11 @@ def model(m):
     for r in t75:
         r = dict(r)
         c = r['code']
+        # 0xB5: MFR_FIRST_FAULT in the LTC2972 (its own table); in the LTC2975
+        # a real chip NACKs MFR_LTC_RESERVED_1 and the library leaves it out (D17).
+        if c == 0xb5: continue
         if m == 72:
             if c in (0x46, 0x47, 0x4b, 0x4c): continue
-            if c == 0xb5: continue
             if c in (0xd0, 0xd1, 0xd9, 0xda): r['name'] = r['name'].replace('LTC2975', 'LTC2972')
             if c == 0x4a: r['ee'] = False                     # D72-2
         f = fix(r, flags(r))

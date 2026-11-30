@@ -5,7 +5,7 @@ sobre `pmbus` e `i2c`. Es el primer dispositivo del repositorio, así que
 también fija el **contrato común de dispositivos** (sección 1), que copian
 los demás chips.
 
-- Versión: `0.1.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Versión: `0.1.1` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
 - Dependencias (`DEPENDS`): `bus/pmbus`, `bus/i2c`. Orden de link:
   `libltc297x.a libpmbus.a libi2c.a -lpthread`, los `.a` por ruta.
 - Fuente de cada código, tamaño, formato y efecto:
@@ -181,16 +181,18 @@ r = ltc297x_read_value(&dev, reg, 2, &v);   /* -ENODATA: sin muestras */
 - **Una sola tabla** (`src/regs.h`) con las entradas de los dos modelos. Se
   compila dos veces, una por modelo, y cada pasada se queda con lo suyo:
   `reg_count`, `reg_at` y `reg_find` muestran **solo el modelo detectado**:
-  130 registros en el LTC2975 y 131 en el LTC2972, los de `REGISTROS.md`
-  (incluido `PAGE`; los `MFR_STATUS_PLUS0/1` no son comandos y no están).
+  129 registros en el LTC2975 y 131 en el LTC2972, los de `REGISTROS.md`
+  (incluido `PAGE`; los `MFR_STATUS_PLUS0/1` no son comandos y no están;
+  `MFR_LTC_RESERVED_1` del LTC2975 tampoco, ver abajo).
 - `pages` es `0x0F` en los paginados del LTC2975 y `0x03` en los del
   LTC2972. **Excepción**: `READ_IIN`, `READ_PIN` y `MFR_IIN/PIN_PEAK/MIN` del
   LTC2972 tienen `pages` = `0x01`: se leen escribiendo `PAGE` = 0, que es
   correcto con las dos lecturas del datasheet (`REGISTROS.md` D72-3 y P14).
   En el LTC2975 no son paginados.
-- `0xB5` es `MFR_LTC_RESERVED_1` (R/W, reservado: `DANGER`) en el LTC2975 y
-  `MFR_FIRST_FAULT` (solo lectura) en el LTC2972: dos entradas distintas, y
-  cada modelo ve la suya. Un descriptor del otro modelo da `-EOPNOTSUPP`.
+- `0xB5` es `MFR_FIRST_FAULT` (solo lectura) en el LTC2972. En el LTC2975 el
+  datasheet lo da como `MFR_LTC_RESERVED_1` (reservado, R/W), pero un LTC2975
+  real da NACK al leerlo (medido el 2026-11-30): la tabla del LTC2975 no lo
+  tiene (`REGISTROS.md` D17). Un descriptor del otro modelo da `-EOPNOTSUPP`.
 - Los valores de fábrica en conflicto del LTC2972 (`ON_OFF_CONFIG`,
   `MFR_RETRY_COUNT`) no están en la tabla: la tabla no tiene valores por
   defecto, se leen del chip.
@@ -352,13 +354,13 @@ se expone nada nuevo en el header. Su bus es un buffer en cero que no es un
 adaptador: ninguna llamada válida lo toca. Un `alarm()` de 60 s corta la
 prueba si una llamada se cuelga en ese bus falso.
 
-- Tabla de cada modelo: **las 261 filas** (130 y 131) comparadas campo por
+- Tabla de cada modelo: **las 260 filas** (129 y 131) comparadas campo por
   campo (código, nombre, tamaño, páginas, formato y flags) con una tabla
   esperada generada desde `REGISTROS.md` por un script con reglas propias
   (están en el comentario del archivo) y pegada en la prueba; además nombres
   y códigos únicos, el conjunto de códigos, la coherencia de tamaño, formato
-  y acceso, y las diferencias entre modelos (`0xB5`, los cuatro y los cinco
-  comandos propios).
+  y acceso, y las diferencias entre modelos (`0xB5`, que en el LTC2975 no
+  tiene ningún descriptor; los cuatro y los cinco comandos propios).
 - `reg_find`/`reg_at`, también con índices y nombres que no existen.
 - `decode`/`encode` contra los ejemplos y valores de fábrica del datasheet,
   40 códigos de tensión (cuatro tensiones por diez factores, calculados en
@@ -432,7 +434,7 @@ las pruebas sin bus (vectores y argumentos), el programa **no abre el bus**.
 Los de `prebuilt/armv7/`: `ltc297x_check` (dinámico) y
 `ltc297x_check_static`, con sus sumas en `prebuilt/armv7/MD5SUMS` y el commit
 del que salieron en `prebuilt/armv7/VERSION`. Anotar ese commit: el programa
-lo imprime en su primera línea (`ltc297x_check 0.1.0+<commit> ...`), y tiene
+lo imprime en su primera línea (`ltc297x_check 0.1.1+<commit> ...`), y tiene
 que ser el mismo. Si los binarios no están, o el commit no coincide, parar y
 avisar: no compilarlos en el lab ni usar binarios de otro lado.
 
@@ -477,7 +479,7 @@ tail -n 12 ltc_1.txt
 ```
 
 **Si está bien.** La primera línea es
-`ltc297x_check 0.1.0+<hash> (pmbus 0.1.0+<hash>, i2c 0.1.0+<hash>)` y la
+`ltc297x_check 0.1.1+<hash> (pmbus 0.1.0+<hash>, i2c 0.1.0+<hash>)` y la
 segunda termina en `level read_only (no writes at all, not even PAGE)`.
 Después:
 
@@ -607,6 +609,11 @@ y `SUMMARY addr=0x.. state=ok ... level=page paged=tested page_restored=yes ... 
 
 **El dato que importa:** los valores de cada página y de cada canal: son la
 configuración que tiene programada cada chip.
+
+**Nota.** Con binarios de la `0.1.0` este paso dio en un LTC2975 cuatro
+`FAIL` (`page N: M registers read, no error`, uno por página): el chip
+rechaza la lectura de `0xB5`. La `0.1.1` ya no lo lee; falta repetir el paso
+para confirmar que no queda otro registro con error.
 
 ### 7.6 Paso 3: `USER_DATA_04` (con acuerdo)
 

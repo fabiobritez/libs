@@ -4,6 +4,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.1.1] - sin publicar
+
+### Corregido
+
+- `MFR_LTC_RESERVED_1` (`0xB5`) sale de la tabla del LTC2975, que pasa de
+  130 a 129 registros. El datasheet lo da como reservado R/W, pero un
+  LTC2975 real da NACK al leerlo (medido el 2026-11-30, con el paso `-p` de
+  `ltc297x_check`, que dio un `FAIL` por página). Falta repetir el paso con
+  esta versión. `MFR_FIRST_FAULT` (`0xB5` del
+  LTC2972) y `MFR_LTC_RESERVED_2` (`0xBC`) quedan como estaban.
+  `REGISTROS.md` D17 y M17; las pruebas de PC comprueban que el LTC2975 no
+  tiene ningún descriptor en `0xB5`.
+
 ## [0.1.0] - sin publicar
 
 ### Agregado

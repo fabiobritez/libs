@@ -45,6 +45,7 @@ placa y con qué opciones.
 | 18 | ¿Leer de más en un block read deja marcada una falla en el LTC2975? (`i2c_check -b 0 -o`, con acuerdo) | Medir |
 | 19 | Valor de `pec_en` en cada LTC2975, y qué hace el chip con una escritura sin PEC cuando está en 1 | Medir |
 | 20 | `MFR_VOUT_PEAK` del LTC2975 después de un borrado: el datasheet dice `0xF800`, que en su formato serían 7,75 V | Medir |
+| 20b | LTC2975: las cuatro lecturas de `0xB5` que el chip rechazó con la 0.1.0, ¿dejaron marcado el bit 7 de `STATUS_CML` y bajaron `ALERTB`? ¿`0xBC`, el otro reservado, se leyó bien? Las dos cosas pueden estar ya en la salida de esa corrida (`STATUS_WORD` de las páginas 1 a 3 y la línea de `0xBC`); si no, paso de solo lectura. Detalle en `device/ltc297x/REGISTROS.md`, M17 | Medir |
 | 21 | TPS6287: qué hace el chip al recibir el mismo código que ya tiene (¿inicia una rampa, mueve PG?) | Medir |
 | 22 | SX1509B: si el latch de salida guarda lo que se escribe mientras la línea es entrada (decide si hay un pulso al pasarla a salida) | Medir |
 | 23 | AD5593R: **si el chip guarda el bit de drenador abierto de un pin que todavía no es salida** (pedido por el dueño: decide el orden de `set_function`); qué hace un pin cuando ninguna función lo reclama; si cambiar el modo de carga del DAC copia valores pendientes; si releer un DAC funciona después de una lectura del ADC (el paso de ADC del programa de prueba ya lo informa); si configurar un pin cambia la función de otro que tiene dos | Medir |
@@ -91,6 +92,7 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 | 7c | `ad5593r`: al pasar un pin a drenador abierto se escribe primero la salida, y el pin maneja en push-pull un instante | Se mide si el chip guarda el bit de drenador abierto escrito antes (duda 23). Según el resultado se invierte el orden |
 | 6 | Tap y corte en `spi` y `mmio` | `spi` gana un tap como el de `i2c`. Corte, en ninguno. `mmio` no gana nada hasta que la herramienta de bring-up lo pida |
 | 7d | ¿`ads7953_check` pasa a usar el tap de `spi` en lugar de definir su propio `ioctl()`? | No había nada que decidir: se queda como está. Su guarda frena una trama no permitida antes de que salga y además inyecta errores; el tap solo ve la trama después de enviada |
+| — | LTC2975: `0xB5` (`MFR_LTC_RESERVED_1`) figura como legible en el datasheet y el chip real da NACK | Medido el 2026-11-30. Sale de la tabla del LTC2975 en `ltc297x` 0.1.1; en el LTC2972 `0xB5` es otro comando y se queda |
 | 7f | Si5351: faltaba el mapa de registros | Resuelta: es un Si5351A preprogramado en 20-QFN, se bajó la nota AN619 y `device/si5351` 0.1.0 está escrita |
 | 7b | Funciones de `sx1509b` que hoy ningún ejemplo usa (escribir salidas y dirección) | Se quedan: la librería cubre el chip según el datasheet |
 | 11 | ¿Las tensiones de núcleo del LTC2975 son las mismas que las de los TPS6287? | Es de cada aplicación. El modo `configure` del ejemplo es de referencia |

@@ -84,8 +84,11 @@ REG_BOTH("USER_DATA_01", U_NONE, 0xb1, 2, PG_YES, F_RW | F_NVM | F_DANGER)
 REG_BOTH("USER_DATA_02", U_NONE, 0xb2, 2, PG_NO, F_RW | F_NVM | F_DANGER)
 REG_BOTH("USER_DATA_03", U_NONE, 0xb3, 2, PG_YES, F_RW | F_NVM)
 REG_BOTH("USER_DATA_04", U_NONE, 0xb4, 2, PG_NO, F_RW | F_NVM)
-/* 0xB5 is a different command in each model (REGISTROS.md 11.2, P15). */
-REG_2975("MFR_LTC_RESERVED_1", U_NONE, 0xb5, 2, PG_YES, F_RW | F_NVM | F_DANGER)
+/*
+ * 0xB5 only in the LTC2972. The LTC2975 datasheet lists it as
+ * MFR_LTC_RESERVED_1 (reserved, R/W), but a real LTC2975 NACKs a read of
+ * it, so it is not in the table (REGISTROS.md D17).
+ */
 REG_2972("MFR_FIRST_FAULT", U_NONE, 0xb5, 2, PG_NO, F_RO | F_LIVE)
 REG_BOTH("MFR_INFO", U_NONE, 0xb6, 2, PG_NO, F_RO)
 REG_2972("MFR_STATUS_2", U_NONE, 0xb7, 2, PG_YES, F_RO | F_LIVE)

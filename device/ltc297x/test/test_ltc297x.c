@@ -68,7 +68,10 @@ static const struct ltc297x_reg *reg(const struct ltc297x *d, const char *name)
 
 /* --- tables -------------------------------------------------------------- */
 
-/* REGISTROS.md section 4: the 130 command codes of the LTC2975. */
+/*
+ * REGISTROS.md section 4: the 130 command codes of the LTC2975, less 0xB5,
+ * which a real chip NACKs and the table leaves out (D17): 129.
+ */
 static const unsigned codes_2975[] = {
 	0x00, 0x01, 0x02, 0x03, 0x10, 0x15, 0x16, 0x19, 0x20, 0x21, 0x24,
 	0x25, 0x26, 0x35, 0x36, 0x38, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45,
@@ -76,7 +79,7 @@ static const unsigned codes_2975[] = {
 	0x55, 0x56, 0x57, 0x58, 0x59, 0x5a, 0x5e, 0x5f, 0x60, 0x61, 0x62,
 	0x63, 0x64, 0x78, 0x79, 0x7a, 0x7b, 0x7c, 0x7d, 0x7e, 0x80, 0x88,
 	0x89, 0x8b, 0x8c, 0x8d, 0x8e, 0x96, 0x97, 0x98, 0xb0, 0xb1, 0xb2,
-	0xb3, 0xb4, 0xb5, 0xb6, 0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe,
+	0xb3, 0xb4, 0xb6, 0xb8, 0xb9, 0xba, 0xbb, 0xbc, 0xbd, 0xbe,
 	0xbf, 0xc0, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9,
 	0xca, 0xcc, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd5, 0xd6, 0xd7, 0xd8,
 	0xd9, 0xda, 0xdb, 0xdc, 0xdd, 0xde, 0xdf, 0xe0, 0xe1, 0xe2, 0xe3,
@@ -84,9 +87,12 @@ static const unsigned codes_2975[] = {
 	0xef, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd,
 };
 
-/* Section 11.2: the LTC2972 lacks four and adds five. */
+/*
+ * Section 11.2: the LTC2972 lacks four and adds five; and 0xB5, which in the
+ * LTC2975 is not in the table (D17).
+ */
 static const unsigned only_2975[] = { 0x46, 0x47, 0x4b, 0x4c };
-static const unsigned only_2972[] = { 0x39, 0xb7, 0xcb, 0xcd, 0xce };
+static const unsigned only_2972[] = { 0x39, 0xb5, 0xb7, 0xcb, 0xcd, 0xce };
 
 #define N(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -163,7 +169,7 @@ static void test_table(unsigned model)
 
 	fake_dev(&d, model);
 	all_pages = model == LTC297X_MODEL_LTC2975 ? 0x0f : 0x03;
-	want = model == LTC297X_MODEL_LTC2975 ? 130 : 131;
+	want = model == LTC297X_MODEL_LTC2975 ? 129 : 131;
 	printf("\nRegister table, LTC%u\n", model);
 
 	n = ltc297x_reg_count(&d);
@@ -258,7 +264,7 @@ struct row {
 	unsigned size, pages, flags;
 };
 
-/* LTC2975: 130 rows */
+/* LTC2975: 129 rows */
 static const struct row rows_2975[] = {
 	{ 0x00, "PAGE", 1, 0x00, X_R | X_W },
 	{ 0x01, "OPERATION", 1, 0x0f, X_R | X_W | X_EFFECT | X_NVM | X_CLEARS | X_PAGE_ALL },
@@ -328,7 +334,6 @@ static const struct row rows_2975[] = {
 	{ 0xb2, "USER_DATA_02", 2, 0x00, X_R | X_W | X_DANGER | X_NVM },
 	{ 0xb3, "USER_DATA_03", 2, 0x0f, X_R | X_W | X_NVM },
 	{ 0xb4, "USER_DATA_04", 2, 0x00, X_R | X_W | X_NVM },
-	{ 0xb5, "MFR_LTC_RESERVED_1", 2, 0x0f, X_R | X_W | X_DANGER | X_NVM },
 	{ 0xb6, "MFR_INFO", 2, 0x00, X_R },
 	{ 0xb8, "MFR_T_SELF_HEAT", 2, 0x0f, X_L11 | X_R | X_LIVE },
 	{ 0xb9, "MFR_IOUT_CAL_GAIN_TAU_INV", 2, 0x0f, X_L11 | X_R | X_W | X_EFFECT | X_NVM },
@@ -560,7 +565,7 @@ static void test_models(void)
 	const struct ltc297x_reg *ra, *rb;
 	uint32_t raw = SENT32;
 	float v = SENTF;
-	int ok;
+	int ok, i;
 
 	printf("\nDifferences between the models\n");
 	fake_dev(&a, LTC297X_MODEL_LTC2975);
@@ -568,12 +573,17 @@ static void test_models(void)
 	test_rows(LTC297X_MODEL_LTC2975, rows_2975, N(rows_2975));
 	test_rows(LTC297X_MODEL_LTC2972, rows_2972, N(rows_2972));
 
-	ra = reg(&a, "MFR_LTC_RESERVED_1");
+	/* 0xB5: a real LTC2975 NACKs it, so only the LTC2972 has it (D17). */
+	ok = 1;
+	for (i = 0; i < ltc297x_reg_count(&a); i++)
+		if (ltc297x_reg_at(&a, i)->code == 0xb5)
+			ok = 0;
+	check("0xB5: no descriptor in the LTC2975",
+	      ok && reg(&a, "MFR_LTC_RESERVED_1") == NULL &&
+	      reg(&a, "MFR_FIRST_FAULT") == NULL);
 	rb = reg(&b, "MFR_FIRST_FAULT");
-	check("0xB5: R/W reserved in the LTC2975, read-only in the LTC2972",
-	      ra && rb && ra->code == 0xb5 && rb->code == 0xb5 &&
-	      (ra->flags & LTC297X_REG_W) && !(rb->flags & LTC297X_REG_W) &&
-	      reg(&a, "MFR_FIRST_FAULT") == NULL &&
+	check("0xB5: MFR_FIRST_FAULT, read-only, in the LTC2972",
+	      rb && rb->code == 0xb5 && !(rb->flags & LTC297X_REG_W) &&
 	      reg(&b, "MFR_LTC_RESERVED_1") == NULL);
 	check("the 2975-only commands are not found in the LTC2972",
 	      !reg(&b, "IOUT_OC_FAULT_LIMIT") && !reg(&b, "IOUT_OC_FAULT_RESPONSE") &&
@@ -585,7 +595,8 @@ static void test_models(void)
 	      !reg(&a, "MFR_PG_GPO") && !reg(&a, "MFR_CONFIG_LTC2972"));
 
 	/* A descriptor of the other model: refused, nothing written. */
-	ok = ltc297x_read_reg(&a, rb, 0, &raw) == -EOPNOTSUPP &&
+	ra = reg(&a, "IOUT_OC_FAULT_LIMIT");
+	ok = ra && rb && ltc297x_read_reg(&a, rb, 0, &raw) == -EOPNOTSUPP &&
 	     ltc297x_write_reg(&b, ra, 0, 0) == -EOPNOTSUPP &&
 	     ltc297x_decode(&b, reg(&a, "VOUT_COMMAND"), 0x2000, &v) == -EOPNOTSUPP &&
 	     ltc297x_read_value(&a, reg(&b, "READ_VOUT"), 0, &v) == -EOPNOTSUPP;

@@ -436,7 +436,7 @@ Columnas:
 | `0xB2` | USER_DATA_02 | R/W word | 2 | N | Reg | — | NA | Y | "OEM Reserved" | 27/84 |
 | `0xB3` | USER_DATA_03 | R/W word | 2 | Y | Reg | — | `0x0000` | Y | Borrador, sin efecto eléctrico | 27/84 |
 | `0xB4` | USER_DATA_04 | R/W word | 2 | N | Reg | — | `0x0000` | Y | Borrador, sin efecto eléctrico | 27/84 |
-| `0xB5` | MFR_LTC_RESERVED_1 | R/W word | 2 | Y | Reg | — | NA | Y | «Manufacturer reserved» (p84); recomendación: no escribir | 27/84 |
+| `0xB5` | MFR_LTC_RESERVED_1 | R/W word | 2 | Y | Reg | — | NA | Y | «Manufacturer reserved» (p84); recomendación: no escribir. Un LTC2975 real da NACK al leerlo: no está en la tabla de la librería (D17) | 27/84 |
 | `0xB6` | MFR_INFO | R word | 2 | N | Reg | — | NA | N | RO | 27/84 |
 | `0xB8` | MFR_T_SELF_HEAT | R word | 2 | Y | L11 | °C | NA | N | RO; VIVO (0 a 50 °C) | 28/55 |
 | `0xB9` | MFR_IOUT_CAL_GAIN_TAU_INV | R/W word | 2 | Y | L11 | — | 0,0 `0x8000` | Y | PROT (cambia `MFR_T_SELF_HEAT` y con eso `T_CORRECTION` de los umbrales OC/UC, p53, p56) | 28/55 |
@@ -501,6 +501,10 @@ Columnas:
 
 Notas de la tabla:
 
+- `MFR_LTC_RESERVED_1` (`0xB5`) queda en esta tabla porque es lo que dice el
+  datasheet, pero la tabla de la librería no lo tiene: un LTC2975 real da
+  NACK al leerlo (D17). La tabla de la librería del LTC2975 tiene 129
+  registros.
 - `EE` en `MFR_SPECIAL_ID`, `MFR_SPECIAL_LOT`, `MFR_FAULT_LOG_STATUS` y
   `MFR_FAULT_LOG` es lo que dice la columna EEPROM del datasheet, aunque son
   de solo lectura (sección 10, D10).
@@ -1247,7 +1251,7 @@ de páginas y flags. Propuesta para discutir:
 | `REG_PAGE_ALL` | Acepta `PAGE` = `0xFF` | `CLEAR_FAULTS`, `OPERATION`, `ON_OFF_CONFIG` |
 | `REG_WP1` / `REG_WP2` | Escribible aun con protección nivel 1 / nivel 2. Todo lo escribible con nivel 1 lo es también con nivel 2 (p32), así que `REG_WP1` implica `REG_WP2`; alternativa: un campo de dos bits (0 = bloqueado con cualquier nivel, 1 = libre con nivel 2, 2 = libre con nivel 1 y 2) | `PAGE`, `WRITE_PROTECT`, `OPERATION`... |
 | `REG_SIGNED` | Para `REG_FMT_CUSTOM` y bits: entero con signo | `MFR_READ_IOUT`, `*_CAL_GAIN_TC` |
-| `REG_RESERVED` | «Manufacturer reserved» (p84); *recomendación*: la herramienta no lo escribe | `USER_DATA_00..02`, `MFR_LTC_RESERVED_1/2` |
+| `REG_RESERVED` | «Manufacturer reserved» (p84); *recomendación*: la herramienta no lo escribe | `USER_DATA_00..02`, `MFR_LTC_RESERVED_2` (`MFR_LTC_RESERVED_1` quedó fuera de la tabla, D17) |
 | `REG_DANGER` | Ni `write_reg` ni `update_reg` lo tocan sin una confirmación explícita | `MFR_EE_ERASE`, `MFR_EE_UNLOCK`, `MFR_EE_DATA`, `MFR_I2C_BASE_ADDRESS`, `MFR_COMMAND_PLUS`/`MFR_DATA_PLUS` (poke), `RESTORE_USER_ALL`, `STORE_USER_ALL` (desgasta la EEPROM: 10 000 ciclos mín., p9; hasta 4100 ms, p9; no escribir con T_J > 85 °C, p20), `MFR_FAULT_LOG_CLEAR` (destruye el log guardado) y `MFR_FAULT_LOG_STORE` (congela el log e inhibe el próximo hasta un clear), `WRITE_PROTECT` (puede dejar al chip sin escrituras), `MFR_CONFIG_ALL_LTC2975` (PEC obligatorio, polaridad de CONTROL) |
 
 Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
@@ -1272,7 +1276,7 @@ Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
 | `STATUS_WORD` | Su byte bajo es `STATUS_BYTE`: dos descriptores para el mismo dato |
 | `MFR_VOUT_DISCHARGE_THRESHOLD`, `MFR_IOUT_CAL_GAIN_TAU_INV` | L11 sin unidad (coeficientes) |
 | Comandos con límite interno (`TON_*`, `*_CAL_GAIN`...) | El valor leído no es el que usa el chip; el descriptor no lo puede expresar |
-| Diferencias LTC2975/LTC2972 | Una sola tabla con diferencias por modelo (sección 11.7). Propuesta: un campo `models` en el descriptor, máscara de bits (`LTC297X_M2975 0x1`, `LTC297X_M2972 0x2`), y una entrada por código **y** modelo cuando el comando cambia (`0xB5`, y los registros de bits cuyo significado cambia, como `0xD0`, `0xD1`, `0xD9`, `0xDA`, `0xE5`). `reg_find` y `reg_at` filtran por el modelo que `init` guardó en la instancia. La máscara de páginas (`pages`) también es por entrada (`0x0F` o `0x03`) |
+| Diferencias LTC2975/LTC2972 | Una sola tabla con diferencias por modelo (sección 11.7). Propuesta: un campo `models` en el descriptor, máscara de bits (`LTC297X_M2975 0x1`, `LTC297X_M2972 0x2`), y una entrada por código **y** modelo cuando el comando cambia (los registros de bits cuyo significado cambia, como `0xD0`, `0xD1`, `0xD9`, `0xDA`, `0xE5`). `reg_find` y `reg_at` filtran por el modelo que `init` guardó en la instancia. La máscara de páginas (`pages`) también es por entrada (`0x0F` o `0x03`) |
 
 ---
 
@@ -1336,6 +1340,19 @@ Los flags de formato podrían ser un campo de 2 o 3 bits dentro de `flags`
   `MFR_STATUS_PLUS` sin ambigüedad: b1 `poke_failed`, b0 `block_peek_failed`.
   Es probable que el LTC2975 sea igual (comparten el texto de Command Plus),
   pero es una deducción: el datasheet del LTC2975 no lo dice.
+
+#### Discrepancias entre el datasheet y el chip medido
+
+- **D17.** `MFR_LTC_RESERVED_1` (`0xB5`): el datasheet lo da como «Manufacturer
+  reserved», R/W word, paginado, con EEPROM (tabla resumen p27, p84). Medido
+  en un LTC2975 real (2026-11-30): la lectura de `0xB5` da NACK en las páginas
+  0 a 3. Desde la `0.1.1` la tabla de la librería no lo tiene (129 registros
+  en el LTC2975): un descriptor legible que da NACK hace fallar cualquier
+  volcado. No se midió si una escritura se acepta, ni otros chips. En el
+  LTC2972 `0xB5` es `MFR_FIRST_FAULT` y sigue en la tabla (sin medir en
+  hardware). `MFR_LTC_RESERVED_2` (`0xBC`) sigue en la tabla: la medición no
+  lo nombró entre los errores. Queda por ver si esas lecturas marcaron
+  `STATUS_CML` (M17).
 
 #### Discrepancias dentro del datasheet del LTC2972 (Rev. C)
 
@@ -1468,8 +1485,9 @@ vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
 
 ### 10.3 Preguntas para el dueño
 
-P1 a P4 y P13 se retiraron: eran sobre una placa, no sobre el chip. Sus
-números no se reutilizan.
+P1 a P4 y P13 se retiraron: eran sobre una placa, no sobre el chip. P15
+(si `MFR_LTC_RESERVED_1` quedaba en la tabla del LTC2975) se cerró a partir
+de la medición: queda fuera (D17). Sus números no se reutilizan.
 
 - **P5. Identificación**: ¿`init` acepta `MFR_SPECIAL_ID & 0xFFF0 == 0x0220`
   (criterio de Linux, tolera otras revisiones) o exige `0x0226` (lo único que
@@ -1514,10 +1532,6 @@ números no se reutilizan.
   sería peor: si quedó en `0xFF` y el comando resultara paginado, daría datos
   impredecibles y una falla CML (p72-31). El costo es una escritura de `PAGE`
   más por lectura.
-- **P15. `0xB5`**: es `MFR_LTC_RESERVED_1` (R/W) en el LTC2975 y
-  `MFR_FIRST_FAULT` (solo lectura) en el LTC2972. ¿El descriptor de la capa de
-  registros lo deja fuera en el LTC2975 (es reservado) para que una misma
-  herramienta no escriba en `0xB5` creyendo que es el otro?
 
 ### 10.4 Qué conviene medir en la placa
 
@@ -1563,6 +1577,22 @@ ejemplo, con el firmware detenido).
 - **M16.** Solo si hay un LTC2972: `MFR_SPECIAL_ID`, `ON_OFF_CONFIG`,
   `MFR_RETRY_COUNT`, `MFR_CONFIG_LTC2972` (¿b3 en 1?), y si `READ_IIN` y
   `MFR_DAC` dan lo mismo con `PAGE` 0 y 1 (D72-1, D72-3, D72-6, D72-7, D72-9).
+- **M17.** Las lecturas de `0xB5` que el LTC2975 rechazó (D17): ¿dejaron en 1
+  el bit 7 de `STATUS_CML` (`Status_cml_cmd_fault`, "illegal or unsupported
+  command", p68)? No está medido; es una deducción del datasheet: si lo
+  marcaron, `ALERTB` quedó bajo (toda falla lo baja, p60) hasta un
+  `CLEAR_FAULTS` (p65). Dónde mirarlo:
+  - en la salida de esa misma corrida de `-p`: `STATUS_WORD` es paginado y su
+    bit 1 resume `STATUS_CML` (p66). Si en la página 0 está en 0 y en las
+    páginas 1 a 3 en 1, lo marcó la lectura de `0xB5` de la página 0. Que el
+    bit paginado refleje el `STATUS_CML` no paginado en todas las páginas es
+    otra deducción;
+  - en una corrida posterior del paso de solo lectura sobre el mismo chip,
+    sin `CLEAR_FAULTS`, sin corte de alimentación y sin otro programa
+    hablándole en el medio: `STATUS_CML`, y el bit 14 de `MFR_PADS`
+    (`Mfr_pads_alertb_drive`, 0 = este chip está bajando `ALERTB`, p69). El
+    `alertb` de `MFR_COMMON` es el nivel del pin, que comparten todos los
+    chips conectados a él. El bit 7 solo no dice qué comando lo marcó.
 
 ---
 
@@ -1603,7 +1633,8 @@ dos). `MFR_PADS` también sirve en el LTC2972 para ASEL (b[9:6], p72-72).
 ### 11.2 Comandos: cuántos y cuáles difieren
 
 - El LTC2972 tiene **131 comandos** en la tabla resumen (p72-25 a p72-30);
-  el LTC2975, 130.
+  el LTC2975, 130. En la tabla de la librería el LTC2975 tiene 129: sin
+  `0xB5` (D17).
 Por **código**, que es como se va a indexar la tabla:
 
 - Códigos presentes en los dos: **126**. Códigos solo en el LTC2972: **5**
@@ -1613,7 +1644,7 @@ Por **código**, que es como se va a indexar la tabla:
   corriente y sus respuestas). 126 + 4 = 130.
 - De los 126 comunes, **1 código tiene un comando distinto en cada chip**:
   `0xB5` (`MFR_LTC_RESERVED_1`, R/W, en el LTC2975; `MFR_FIRST_FAULT`, solo
-  lectura, en el LTC2972).
+  lectura, en el LTC2972). En la librería queda solo el del LTC2972 (D17).
 - **115 códigos coinciden exactamente** en nombre, tipo, paginado, formato,
   unidad, EEPROM y valor por defecto de la tabla resumen. Uno de ellos,
   `0xFA` (`MFR_IOUT_SENSE_VOLTAGE`), coincide en esas columnas pero cambia la
@@ -1643,7 +1674,7 @@ Por **código**, que es como se va a indexar la tabla:
 | `0x4A` | IOUT_OC_WARN_LIMIT | EEPROM = Y | **EEPROM vacío** en las dos tablas del LTC2972 (D72-2) | p72-26, p72-54 |
 | `0x4A` | IOUT_OC_WARN_LIMIT | Aviso junto a la falla OC rápida | Única protección de corriente; la mide el ADC (p72-54) | p72-54 |
 | `0x89`, `0x97`, `0xC4`–`0xC7` | READ_IIN, READ_PIN, MFR_IIN_PEAK/MIN, MFR_PIN_PEAK/MIN | Paginado N | Resumen: N; **tabla de telemetría: Y** (D72-3) | p72-27, p72-28, p72-75 |
-| `0xB5` | — | `MFR_LTC_RESERVED_1`, R/W word, paginado, EEPROM | `MFR_FIRST_FAULT`, R word, no paginado. La tabla de p72-68 lo pone en `0xB6` (D72-4) | p72-27, p72-68 |
+| `0xB5` | — | `MFR_LTC_RESERVED_1`, R/W word, paginado, EEPROM; un LTC2975 real da NACK al leerlo y la librería no lo tiene (D17) | `MFR_FIRST_FAULT`, R word, no paginado. La tabla de p72-68 lo pone en `0xB6` (D72-4) | p72-27, p72-68 |
 | `0xC2` | MFR_SPECIAL_LOT | `0xC2` | Resumen `0xC2`; la tabla de p72-88 dice **`0xE8`** (D72-5) | p72-28, p72-88 |
 | `0xC8`–`0xCA` | MFR_COMMAND_PLUS, MFR_DATA_PLUS0/1 | Defecto no especificado | Resumen: `0x0000`; tabla de la sección: vacío | p72-28, p72-31 |
 | `0xD0` | MFR_CONFIG_LTC2972 | `MFR_CONFIG_LTC2975` | Otro nombre, mismo defecto `0x0080`, **otros bits** (11.3) | p72-38 |
@@ -1906,7 +1937,9 @@ otra** (p72-81–p72-87):
 - Cantidad de páginas (máscara `0x0F` o `0x03`) y la validación de `page`.
 - La tabla de comandos: 5 códigos que solo existen en el LTC2972, 4 que solo
   existen en el LTC2975, y **`0xB5`, que es un comando distinto en cada chip**
-  (en el LTC2975 es escribible; en el LTC2972 es de solo lectura).
+  (en el LTC2975 es un reservado R/W según el datasheet, que un chip real no
+  deja leer y la librería no tiene, D17; en el LTC2972 es `MFR_FIRST_FAULT`,
+  de solo lectura).
 - Las decisiones D72 que entran en el descriptor del LTC2972: EEPROM de `0x4A`
   (no especificado), máscara de páginas de `0x89`, `0x97` y `0xC4`–`0xC7`
   (no paginados, leídos con `PAGE` = 0, P14), `MFR_DAC` paginado, y los

@@ -45,7 +45,7 @@ extern "C" {
 
 #define LTC297X_VERSION_MAJOR 0
 #define LTC297X_VERSION_MINOR 1
-#define LTC297X_VERSION_PATCH 0
+#define LTC297X_VERSION_PATCH 1
 
 /* Models, as found by ltc297x_init in struct ltc297x.model. */
 #define LTC297X_MODEL_LTC2975 2975
@@ -147,7 +147,7 @@ const char *ltc297x_version(void);
 int ltc297x_init(struct ltc297x *dev, struct i2c *bus, unsigned addr);
 
 /*
- * Register map of the detected model (130 entries in the LTC2975, 131 in
+ * Register map of the detected model (129 entries in the LTC2975, 131 in
  * the LTC2972). reg_count gives -EINVAL without an instance; reg_at and
  * reg_find give NULL when there is no such register.
  *

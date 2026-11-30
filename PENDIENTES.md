@@ -11,7 +11,7 @@ Estado al 2026-11-30.
 | `bus/spi` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/mmio` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/pmbus` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
-| `device/ltc297x` 0.1.0 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca) | dos pasadas, aplicadas | **pendiente**: guía en `device/ltc297x/LEEME.md`, sección 7 |
+| `device/ltc297x` 0.1.1 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca). La 0.1.1 saca `0xB5` de la tabla del LTC2975: el chip no acepta leerlo | dos pasadas, aplicadas; la corrección, una | el paso `-p` corrió con la 0.1.0 (ver abajo); **pendiente** repetirlo con la 0.1.1 y el resto de la guía en `device/ltc297x/LEEME.md`, sección 7 |
 | `device/max31730` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/max31730/LEEME.md`, sección 7 |
 | `device/tps6287` 0.1.0 | listo, para la variante LA0 (las demás no se probaron) | hecha y aplicada | **pendiente**: guía en `device/tps6287/LEEME.md`, sección 8 |
 | `bus/spi` 0.2.0 | agrega `spi_xfer16` (palabras de 16 bits) | hecha y aplicada | **pendiente** |
@@ -47,6 +47,27 @@ Sin informar todavía:
 - el valor de `pec_en` de cada LTC2975 (`SUMMARY` de `pmbus_check`);
 - qué chips encontró cada bus, y la dirección del tercer LTC2975;
 - ninguna prueba de SPI con tramas ni de `mmio` con accesos.
+
+## Resultado en la placa: `ltc297x_check -p` (2026-11-30)
+
+Corrió sobre un LTC2975 real con los binarios de la 0.1.0. Lo informó quien
+corrió la prueba; **las salidas (`.txt`) no están en este repositorio ni las
+vio quien mantiene este documento**.
+
+| Qué se quería saber | Resultado informado |
+|---|---|
+| ¿`PAGE` queda como estaba? | Sí |
+| ¿Cuatro hilos con páginas distintas se cruzan? | No: la prueba de hilos pasa |
+| ¿Se leen todos los registros paginados? | No: `0xB5` (`MFR_LTC_RESERVED_1`) da NACK en las cuatro páginas, y el paso da 4 `FAIL`, uno por página. El datasheet lo lista como legible |
+
+La 0.1.1 saca ese registro reservado de la tabla del LTC2975; falta repetir
+el paso. Sin informar todavía:
+
+- si esas lecturas rechazadas dejaron marcado el bit 7 de `STATUS_CML` y
+  bajaron `ALERTB` (puede verse en el `STATUS_WORD` de las páginas 1 a 3 de
+  esa misma salida);
+- si `0xBC` (`MFR_LTC_RESERVED_2`), el otro reservado paginado, se leyó sin
+  error: el informe no lo nombra.
 
 ## Cómo se corren las pruebas en la placa
 

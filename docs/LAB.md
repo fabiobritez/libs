@@ -83,7 +83,7 @@ sin copiar código del firmware.
 1. Actualizar el clon: `git pull`. Anotar el commit: `git log -1 --format=%h`.
 2. Usar los binarios de `prebuilt/armv7/`. El commit del que salieron está en
    `prebuilt/armv7/VERSION`; cada programa lo imprime al arrancar
-   (`0.1.0+<commit>`). Si no coinciden, parar.
+   (`<versión>+<commit>`). Si no coinciden, parar.
 3. Copiar a `/tmp` de la placa los binarios de la prueba y `MD5SUMS`, y
    verificar con `md5sum` (los pasos están en
    [`PRUEBA_EN_PLACA.md`](PRUEBA_EN_PLACA.md), sección 3).
@@ -101,7 +101,7 @@ sin copiar código del firmware.
 | Pieza | Guía | Estado |
 |---|---|---|
 | Transportes (`i2c`, `spi`, `mmio`, `pmbus`) | [`PRUEBA_EN_PLACA.md`](PRUEBA_EN_PLACA.md) | Corrida una vez; ver [`PENDIENTES.md`](../PENDIENTES.md) |
-| `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | Sin correr |
+| `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | El paso `-p` corrió con la 0.1.0 y dio 4 `FAIL`: el chip no acepta leer `0xB5`. La 0.1.1 ya no lo lee. Repetir con los binarios nuevos |
 | `device/max31730` (MAX31730) | [`device/max31730/LEEME.md`](../device/max31730/LEEME.md), sección 7 | Sin correr |
 | `device/tps6287` (TPS6287B, variante LA0) | [`device/tps6287/LEEME.md`](../device/tps6287/LEEME.md), sección 8 | Sin correr |
 | `device/sx1509b` (SX1509B) | [`device/sx1509b/LEEME.md`](../device/sx1509b/LEEME.md), sección 7 | Sin correr |
@@ -123,6 +123,7 @@ define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
 | AD5593R | Si el chip guarda el bit de drenador abierto de un pin que todavía no es salida | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8.9 (opción `-g`). Escribe un registro: **con acuerdo**, en un pin sin nada conectado que elige la persona responsable. El datasheet no dice qué efecto tiene ese bit en un pin que no es salida |
 | EMC2305 | Si las RPM que da la librería son la velocidad real del ventilador | Paso 1 (solo lectura). Anotar el `rpm=` de cada canal junto a la velocidad conocida de ese ventilador (la que informa el firmware, o la nominal de su hoja de datos) y sus polos |
 | EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Paso 1 (solo lectura). Anotar el `reading=` de esos canales, diciendo cuál es cada caso |
+| LTC2975 | Si las lecturas de `0xB5` que el chip rechazó con la 0.1.0 dejaron una falla marcada | Primero, de la salida de `-p` que ya existe: el valor de `STATUS_WORD` de cada página y la línea de `MFR_LTC_RESERVED_2` (`0xBC`). Después, paso de solo lectura en cada LTC2975 donde se corrió `-p` con los binarios anteriores: anotar `STATUS_CML` y `MFR_PADS`, y decir si desde entonces hubo corte de alimentación o corrió el firmware (si lo hubo, el dato no sirve) |
 | Si5351 | Qué se lee en el registro 0 (bits reservados y revisión) y si las frecuencias calculadas son las reales | Paso 1 (solo lectura), pasando la frecuencia del cristal. Anotar el registro 0 y, por cada salida, la frecuencia que informa el programa junto a la que la placa espera en ese reloj |
 
 ## Informe
