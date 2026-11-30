@@ -542,7 +542,7 @@ Efectos (al **escribir**), abreviaturas:
 | `0x08` | `0x78` | `GPIO_CONFIG` | R/W | 2 | `0x0000` | `FUN`, `SAL` (**el pin empieza a manejar el nivel de `GPIO_OUTPUT`**) | p26, p28, p37–p38 |
 | `0x09` | `0x79` | `GPIO_OUTPUT` | R/W | 2 | `0x0000` | `SAL` (nivel de las salidas GPIO) | p26, p28, p38–p39 |
 | `0x0A` | `0x7A` | `GPIO_INPUT` | R/W | 2 | `0x0000` | `FUN` (pines como entrada digital; **no es el registro de datos**, a pesar del nombre) | p26, p28, p39–p40 |
-| `0x0B` | `0x7B` | `PD_REF_CTRL` | R/W | 2 | `0x0000` | `PD` (b7:0 apaga DAC, que quedan en alta impedancia; b10 apaga todo), `REF` (b9: **la referencia interna maneja el pin `V_REF`**) | p26, p28, p40–p41 |
+| `0x0B` | `0x7B` | `PD_REF_CTRL` | R/W | 2 | `0x0000` | `PD` (b7:0 apaga DAC, que quedan en alta impedancia; b10 apaga todo), `SAL` (un DAC que sale del apagado vuelve a manejar su pin, sección 7.1), `REF` (b9: **la referencia interna maneja el pin `V_REF`**) | p26, p28, p40–p41 |
 | `0x0C` | `0x7C` | `GPIO_OPENDRAIN_CONFIG` | R/W | 2 | `0x0000` | `SAL` (push-pull ↔ drenador abierto: cambia si el nivel alto se maneja o no) | p26, p28, p41–p42 |
 | `0x0D` | `0x7D` | `IO_TS_CONFIG` | R/W | 2 | `0x0000` | `FUN` (pin en tres estados: deja de manejar) | p26, p28, p42–p43 |
 | `0x0F` | — | `SW_RESET` | W | 2 | `0x0000` | `RST` con `0x0DAC`: **todos los pines vuelven a pull-down**, se apagan DAC y GPIO de salida | p19, p26, p29, p43–p44 |
@@ -916,6 +916,7 @@ que escribe y relee ve que no cambió. Ver D1.
 | `DAC_CONFIG` bit n = 1 | La tensión del DAC n (registro DAC, que vale lo último cargado; 0 después de un reset) |
 | `GPIO_CONFIG` bit n = 1 | `V_DD` o GND según `GPIO_OUTPUT` bit n |
 | `GPIO_OPENDRAIN_CONFIG` bit n = 0 (con el pin salida) | Pasa de drenador abierto a push-pull: un 1 pasa de «no maneja» a «maneja `V_DD`» |
+| `GPIO_OUTPUT` bit n de 1 a 0 (con el pin salida de drenador abierto) | El pin pasa de soltar la línea a manejarla en bajo (sección 6, p26) |
 | `PD_REF_CTRL` bit n = 0 (con el pin DAC) | Sale del power-down: la salida vuelve a su valor |
 | `PD_REF_CTRL` `PD_ALL` = 0 | Ídem para todos los DAC |
 | `PD_REF_CTRL` `EN_REF` = 1 | El chip maneja el pin `V_REF` con 2,5 V. **Si la placa tiene una referencia externa, pelean** (*deducción* sobre p19 y p41: «Set this bit to 0 if an external reference is used») |

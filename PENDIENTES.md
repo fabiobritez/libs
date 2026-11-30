@@ -14,7 +14,11 @@ Estado al 2026-11-29.
 | `device/ltc297x` 0.1.0 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca) | dos pasadas, aplicadas | **pendiente**: guía en `device/ltc297x/LEEME.md`, sección 7 |
 | `device/max31730` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/max31730/LEEME.md`, sección 7 |
 | `device/tps6287` 0.1.0 | listo, para la variante LA0 (las demás no se probaron) | hecha y aplicada | **pendiente**: guía en `device/tps6287/LEEME.md`, sección 8 |
-| SX1509B, EMC2305, Si5351, AD5593R, ADS7953 | pendiente | | |
+| `bus/spi` 0.2.0 | agrega `spi_xfer16` (palabras de 16 bits) | hecha y aplicada | **pendiente** |
+| `device/sx1509b` 0.1.0 | listo; `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/sx1509b/LEEME.md`, sección 7 |
+| `device/ad5593r` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
+| `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
+| EMC2305, Si5351 | esperando los datasheets | | |
 
 ## Resultado en la placa (2026-11-29)
 

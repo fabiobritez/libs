@@ -22,6 +22,9 @@ Cómo leer la columna "Quién":
 | 5 | ¿`i2c` ofrece una función que diga si un error fue un NACK? Quedó en esperar a que una librería la necesite. `ltc297x` reconoce el NACK por su cuenta (tres códigos) | Dueño |
 | 6 | Tap y corte en `spi` y `mmio`: hoy solo los tiene `i2c`. ¿Los va a necesitar la herramienta de bring-up? | Dueño |
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
+| 7b | `sx1509b` tiene funciones para escribir las 16 salidas y la dirección, pero hoy ningún ejemplo las usa y la de salidas no se prueba en hardware (no se sabe qué maneja cada línea). ¿Se quedan en la librería o salen hasta que un uso las pida? Hoy se quedan | Dueño |
+| 7c | `ad5593r` quedó con leer una entrada analógica y escribir y releer una salida analógica. Los pines digitales y la temperatura salieron de la capa funcional (se alcanzan por registros) hasta que un uso los pida. ¿Está bien ese recorte? | Dueño |
+| 7d | `ads7953` lee un canal por llamada, como el firmware. El programa de prueba intercepta él mismo las llamadas al kernel para frenar tramas no permitidas, porque `spi` no tiene un punto de observación como el de `i2c` (ver la 6) | Dueño |
 
 ## Datos de las placas que faltan
 

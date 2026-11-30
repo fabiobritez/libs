@@ -17,6 +17,9 @@ Compilados con el GCC 4.8.3 Linaro 2014.04 de la imagen de `docker/` (glibc
 | `ltc297x_check`, `ltc297x_check_static` | Prueba de `device/ltc297x` (guía en `device/ltc297x/LEEME.md`, sección 7) |
 | `max31730_check`, `max31730_check_static` | Prueba de `device/max31730` (guía en `device/max31730/LEEME.md`, sección 7) |
 | `tps6287_check`, `tps6287_check_static` | Prueba de `device/tps6287` (guía en `device/tps6287/LEEME.md`, sección 8) |
+| `sx1509b_check`, `sx1509b_check_static` | Prueba de `device/sx1509b` (guía en `device/sx1509b/LEEME.md`, sección 7) |
+| `ad5593r_check`, `ad5593r_check_static` | Prueba de `device/ad5593r` (guía en `device/ad5593r/LEEME.md`, sección 8) |
+| `ads7953_check`, `ads7953_check_static` | Prueba de `device/ads7953` (guía en `device/ads7953/LEEME.md`, sección 7) |
 | `MD5SUMS`, `SHA256SUMS` | Sumas de todos los binarios. En la placa se usa `MD5SUMS` |
 | `VERSION` | Commit del que se compilaron |
 
@@ -34,7 +37,8 @@ el compilador). Desde la raíz del repositorio, con el árbol sin cambios (si
 no, la versión sale con `-dirty`):
 
 ```bash
-for l in bus/i2c bus/spi bus/mmio bus/pmbus device/ltc297x device/max31730 device/tps6287; do docker/run.sh ./build.sh armv7 $l; done
+for l in bus/i2c bus/spi bus/mmio bus/pmbus device/ltc297x device/max31730 device/tps6287 \
+         device/sx1509b device/ad5593r device/ads7953; do docker/run.sh ./build.sh armv7 $l; done
 docker/run.sh test/toolchain/build.sh
 
 cp out/armv7/bin/*_check out/armv7/bin/*_check_static \
