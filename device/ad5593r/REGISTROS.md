@@ -1251,6 +1251,9 @@ instancia y nada se deduce de `EN_REF`.
   digital output pin in the GPIO_CONFIG register» (p41, tabla 28). No dice si
   es un orden de escritura o solo que el bit no tiene efecto en un pin que no
   es salida, ni si `GPIO_OPENDRAIN_CONFIG` escrito antes queda guardado.
+  Si el registro conserva el bit lo mide el paso 5 de la prueba en la placa
+  (`ad5593r_check -g`, `LEEME.md` 8.9); si después el pin arranca en
+  drenador abierto al pasar a salida, solo con osciloscopio (M12).
 - **D25. Temperatura sin ningún pin ADC**: «The ADC powers up if a read of the
   temperature indicator is initiated» (p26). Cuánto tarda en encenderse y si
   la primera conversión es válida: no especificado.
@@ -1291,7 +1294,8 @@ demás números se conservan.
 - **P12. `set_function` y el drenador abierto**: se escribe `GPIO_CONFIG`
   antes que `GPIO_OPENDRAIN_CONFIG`, como pide p41, y entre las dos el pin es
   push-pull (sección 8). ¿Se acepta, o se mide primero si el orden inverso
-  funciona (D24) para evitar ese instante?
+  funciona (D24) para evitar ese instante? Decidido: se mide (`ad5593r_check
+  -g`, `LEEME.md` 8.9); el orden no cambia hasta tener el resultado.
 
 ### 10.4 Qué conviene medir en la placa
 
@@ -1335,4 +1339,7 @@ se retiró en la `0.2.0` (era de una placa).
   osciloscopio, el paso a `OPEN_DRAIN` con `GPIO_OUTPUT` en 1 (D24). Y
   `set_lines`/`read_lines` en un pin `OUTPUT_INPUT`. Con un pin `DAC_ADC`
   (u `OUTPUT_INPUT`), configurar otro pin como `ADC` (o `INPUT`) y ver si el
-  primero sigue manejando su salida (D16).
+  primero sigue manejando su salida (D16). Si el bit de
+  `GPIO_OPENDRAIN_CONFIG` escrito en un pin que todavía no es salida queda
+  guardado (D24, P12) lo mide el paso 5 del programa de placa
+  (`ad5593r_check -g`, `LEEME.md` 8.9), sin hacer salida el pin.

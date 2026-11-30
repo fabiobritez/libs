@@ -35,6 +35,9 @@ struct spi {
 	pthread_mutex_t mutex;
 	/* Everything below is guarded by mutex. */
 	int fd;
+	void (*tap)(void *ctx, unsigned bits, const void *tx, const void *rx,
+		    size_t words, int result);
+	void *tap_ctx;
 	/*
 	 * spidev copies the received bytes to user space only after the
 	 * transfer succeeded, but one transfer at a time and stopping at a
@@ -219,6 +222,10 @@ static int xfer(struct spi *dev, const void *tx, void *rx, size_t len,
 	else
 		r = 0;
 
+	/* Before the copy: if rx is tx, the tap still sees what was sent. */
+	if (dev->tap)
+		dev->tap(dev->tap_ctx, bits, tx, !r && rx ? dev->rx.b : NULL,
+			 len / (bits / 8), r);
 	if (!r && rx)
 		memcpy(rx, dev->rx.b, len);
 
@@ -248,4 +255,22 @@ int spi_xfer16(struct spi *dev, const uint16_t *tx, uint16_t *rx,
 	if (words > XFER_MAX / 2)
 		return -EMSGSIZE;
 	return xfer(dev, tx, rx, words * 2, 16);
+}
+
+int spi_set_tap(struct spi *dev,
+		void (*fn)(void *ctx, unsigned bits, const void *tx,
+			   const void *rx, size_t words, int result),
+		void *ctx)
+{
+	int r;
+
+	if (!dev)
+		return -EINVAL;
+	r = take(dev);
+	if (r)
+		return r;
+	dev->tap = fn;
+	dev->tap_ctx = fn ? ctx : NULL;
+	release(dev);
+	return 0;
 }

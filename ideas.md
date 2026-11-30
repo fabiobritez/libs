@@ -78,6 +78,7 @@ API:
   - se llama con el bus tomado: tiene que ser corto y no puede llamar al bus;
   - los punteros a `tx` y `rx` valen solo durante la llamada: el que quiera guardarlos, los copia;
   - hay un solo tap por bus, y pasar `NULL` lo saca.
+- `spi` tiene un tap con las mismas reglas, llamado después de cada transferencia. No tiene corte: en SPI el chip no contesta ACK ni hace esperar, así que no hay timeouts que contar. `mmio` no tiene tap ni corte hasta que la herramienta de bring-up lo pida.
 
 `pmbus`:
 

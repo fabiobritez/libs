@@ -111,6 +111,17 @@ sin copiar código del firmware.
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".
 
+## Mediciones pedidas
+
+Además de pasar las pruebas, hay tres datos del hardware que el datasheet no
+define y que se pidió medir. Van en el informe, bajo `MEDICIONES`.
+
+| Chip | Qué se quiere saber | Cómo |
+|---|---|---|
+| AD5593R | Si el chip guarda el bit de drenador abierto de un pin que todavía no es salida | [`device/ad5593r/LEEME.md`](../device/ad5593r/LEEME.md), sección 8.9 (opción `-g`). Escribe un registro: **con acuerdo**, en un pin sin nada conectado que elige la persona responsable. El datasheet no dice qué efecto tiene ese bit en un pin que no es salida |
+| EMC2305 | Si las RPM que da la librería son la velocidad real del ventilador | Paso 1 (solo lectura). Anotar el `rpm=` de cada canal junto a la velocidad conocida de ese ventilador (la que informa el firmware, o la nominal de su hoja de datos) y sus polos |
+| EMC2305 | Qué cuenta da un canal sin ventilador, o con el ventilador detenido | Paso 1 (solo lectura). Anotar el `reading=` de esos canales, diciendo cuál es cada caso |
+
 ## Informe
 
 Un archivo de texto por tanda de pruebas, guardado fuera del repositorio o en
@@ -133,6 +144,7 @@ OBSERVACIONES: <líneas FAIL completas, o "ninguna">
 
 (se repite por cada paso)
 
+MEDICIONES: <las de la sección "Mediciones pedidas" que se hicieron, con sus valores>
 SIN CORRER: <pasos que no se corrieron y por qué>
 DUDAS: <cualquier cosa que la guía no explicaba>
 ```

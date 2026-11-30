@@ -15,8 +15,9 @@
  *   stuck data line names channel 0 or 15 too.
  * No option sends a programming frame or a reset.
  *
- * The guard: spi has no tap, so this program defines ioctl() itself. Every
- * ioctl of the program and of the libraries linked into it comes here
+ * The guard: this program defines ioctl() itself, because a frame must be
+ * stopped before it goes out and the tap of spi only sees it afterwards.
+ * Every ioctl of the program and of the libraries linked into it comes here
  * before the kernel; one of spidev's (type 'k') goes on only if it reads a
  * setting of the node, or if it is one transfer of one 16-bit word that
  * the step running now allows. Anything else is refused before it reaches

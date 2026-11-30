@@ -17,16 +17,20 @@
  *   abort or a signal;
  * - -o: also writes the DAC input register of each pin configured as a
  *   DAC with the code it already holds (read, write what was read, read
- *   back). Only with LDAC_MODE 00 or 01 and ALL_DAC 0.
- * -l, -i and -o run only if the read-only part had no failure, and stop at
- * their first failure. No option changes the function of a pin
+ *   back). Only with LDAC_MODE 00 or 01 and ALL_DAC 0;
+ * - -g N: a measurement (REGISTROS.md D24, P12): on pin N, not a digital
+ *   output, sets its bit of GPIO_OPENDRAIN_CONFIG, reads it back (is it
+ *   kept?) and writes the saved value back. Nothing else is written; not
+ *   with IO_LOCK 1, nor if the bit is already set.
+ * -l, -i, -o and -g run only if the read-only part had no failure, and stop
+ * at their first failure. No option changes the function of a pin
  * (set_function), a digital output (set_lines), a range, the reference,
  * LDAC_MODE or the lock, or resets the chip: set_function and set_lines
  * are tested on the PC only, by their argument checks.
  *
  * After an abort no library call is made; the program's own transfers
- * (not the library's) put back ADC_SEQ (-i) or the DAC input registers
- * (-o) if they changed. Every write after the abort is listed (AFTER
+ * (not the library's) put back ADC_SEQ (-i), the DAC input registers (-o)
+ * or GPIO_OPENDRAIN_CONFIG (-g) if they changed. Every write after the abort is listed (AFTER
  * ABORT) as the program's or not, and every write that was not the
  * program's (the one that caused the abort included) is reported with
  * what its register reads at the end (LIBRARY WRITE).
@@ -115,12 +119,13 @@ static const struct {
 #define LEVEL_LINES 1
 #define LEVEL_INPUTS 2
 #define LEVEL_OUTPUTS 3
+#define LEVEL_OPENDRAIN 4
 
-static const char *const level_names[4] = {
-	"read_only", "lines", "inputs", "outputs_same"
+static const char *const level_names[5] = {
+	"read_only", "lines", "inputs", "outputs_same", "opendrain_probe"
 };
 
-static const char *const level_opts[4] = { "", "-l", "-i", "-o" };
+static const char *const level_opts[5] = { "", "-l", "-i", "-o", "-g" };
 
 static struct {
 	unsigned bus;
@@ -130,6 +135,7 @@ static struct {
 	float vref;
 	int have_vref;
 	int level;
+	unsigned pin;		/* -g */
 } opt;
 
 /* --- output -------------------------------------------------------------- */
@@ -229,7 +235,8 @@ static struct {
  * (0x60) only in -l; the ADC (0x40) only in -i. Writes: none in the
  * read-only part and in -l; in -i, ADC_SEQ with the word of the call
  * running or the saved value; in -o, the DAC input register of the channel
- * running, with the code it held. Anything else stops the whole run. The
+ * running, with the code it held; in -g, GPIO_OPENDRAIN_CONFIG with the
+ * probe value or the saved one. Anything else stops the whole run. The
  * program's own transfers (own_xfer) are not the library's: they are not
  * checked, and they are told apart in the report.
  */
@@ -237,11 +244,12 @@ static struct {
 #define G_INPUTS 1		/* ADC_SEQ = guard.word or guard.seq */
 #define G_OUTPUTS 2		/* DAC guard.ch = guard.word */
 #define G_LINES 3		/* also reads 0x60 */
+#define G_OPENDRAIN 4		/* GPIO_OPENDRAIN_CONFIG = guard.word or guard.od */
 
 static struct {
 	int mode;
 	unsigned addr;
-	unsigned word, seq, ch;
+	unsigned word, seq, ch, od;
 	unsigned writes;	/* every write of the library seen */
 } guard;
 
@@ -291,6 +299,8 @@ static int write_allowed(const uint8_t *tx, size_t tx_len)
 		return tx[0] == P_ADC_SEQ && (w == guard.word || w == guard.seq);
 	case G_OUTPUTS:
 		return tx[0] == (P_DAC_WR | guard.ch) && w == guard.word;
+	case G_OPENDRAIN:
+		return tx[0] == C_OD && (w == guard.word || w == guard.od);
 	}
 	return 0;
 }
@@ -539,6 +549,10 @@ static struct {
 	int dac_dirty, dac_wrote;
 	unsigned dac_written;	/* the channels -o wrote */
 	unsigned rewritten;
+	/* -g */
+	const char *opendrain;
+	int od_read, od_dirty, od_wrote, od_back_read;
+	unsigned od_gpio_config, od_saved, od_back;
 	int failed;
 } chip;
 
@@ -1058,6 +1072,31 @@ static void restore_dac(void)
 	check("every DAC input register has its original code", !chip.dac_dirty);
 }
 
+static void restore_od(void)
+{
+	unsigned now = 0;
+	int t, r, rr;
+	char s[32], s2[32];
+
+	if (!chip.od_dirty)
+		return;
+	for (t = 0; t < RESTORE_TRIES && chip.od_dirty; t++) {
+		rr = own_read(P_REG_RD | C_OD, &now);
+		if (!rr && now == chip.od_saved) {
+			chip.od_dirty = 0;
+			break;
+		}
+		r = own_write(C_OD, chip.od_saved);
+		rr = own_read(P_REG_RD | C_OD, &now);
+		printf("  GPIO_OPENDRAIN_CONFIG written back to 0x%04X: write %s, read %s, 0x%04X\n",
+		       chip.od_saved, rstr(r, s, sizeof(s)), rstr(rr, s2, sizeof(s2)),
+		       now);
+		if (!r && !rr && now == chip.od_saved)
+			chip.od_dirty = 0;
+	}
+	check("GPIO_OPENDRAIN_CONFIG has its original value", !chip.od_dirty);
+}
+
 /* What each write of the library that was not expected left, read now. */
 static void read_lib_bad(void)
 {
@@ -1394,6 +1433,129 @@ static void outputs_part(void)
 	restore_dac();
 }
 
+/* --- level 4: is the open-drain bit kept on a pin that is not an output? -- */
+
+static void opendrain_part(void)
+{
+	const struct ad5593r_reg *gc = creg("GPIO_CONFIG");
+	const struct ad5593r_reg *od = creg("GPIO_OPENDRAIN_CONFIG");
+	unsigned bit = 1u << opt.pin, probe;
+	uint32_t a = 0, b = 0;
+	int r, rb, f0 = failures;
+	char s[32];
+
+	printf("  open-drain bit on I/O%u, not a digital output (-g): kept or not?\n",
+	       opt.pin);
+	chip.opendrain = "error";
+	if (chip.reg[C_GEN] >> 7 & 1u) {
+		printf("    IO_LOCK is 1: the write would be ignored; nothing written\n");
+		chip.opendrain = "skipped_io_lock";
+		return;
+	}
+	tap_on();
+	r = ad5593r_read_reg(&chip.dev, gc, 0, &a);
+	rb = ad5593r_read_reg(&chip.dev, od, 0, &b);
+	tap_off();
+	tap_dump("      ");
+	if (stop || r || rb || tap_n() != 2 || !read_ok(0, P_REG_RD | C_GPO) ||
+	    !read_ok(1, P_REG_RD | C_OD) || a != rx_word(0) ||
+	    b != rx_word(1)) {
+		if (!stop)
+			check("GPIO_CONFIG and GPIO_OPENDRAIN_CONFIG read before writing",
+			      0);
+		chip.opendrain = outcome(f0);
+		return;
+	}
+	chip.od_read = 1;
+	chip.od_gpio_config = rx_word(0);
+	chip.od_saved = rx_word(1);
+	printf("    GPIO_CONFIG 0x%04X, GPIO_OPENDRAIN_CONFIG 0x%04X\n",
+	       chip.od_gpio_config, chip.od_saved);
+	if (chip.od_gpio_config & bit) {
+		printf("    I/O%u is a digital output: nothing written\n", opt.pin);
+		chip.opendrain = "skipped_output";
+		return;
+	}
+	if (chip.od_saved & bit) {
+		printf("    the bit of I/O%u is already 1: nothing written\n", opt.pin);
+		chip.opendrain = "skipped_already_set";
+		return;
+	}
+	if (stop) {
+		chip.opendrain = outcome(f0);
+		return;
+	}
+	probe = chip.od_saved | bit;
+	i2c_lock(bus);
+	guard.od = chip.od_saved;
+	i2c_unlock(bus);
+	guard_set(G_OPENDRAIN, probe, 0);
+	chip.od_dirty = chip.od_wrote = 1;
+
+	tap_on();
+	r = ad5593r_write_reg(&chip.dev, od, 0, probe);
+	tap_off();
+	tap_dump("      ");
+	if (!stop)
+		check("write_reg GPIO_OPENDRAIN_CONFIG, the pin's bit set: one write 0C hi lo",
+		      r == 0 && tap_n() == 1 && write_ok(0, C_OD, probe));
+	if (!stop && failures == f0) {
+		tap_on();
+		r = ad5593r_read_reg(&chip.dev, od, 0, &b);
+		tap_off();
+		tap_dump("      ");
+		if (!stop) {
+			check("GPIO_OPENDRAIN_CONFIG read back after the write",
+			      r == 0 && tap_n() == 1 &&
+			      read_ok(0, P_REG_RD | C_OD) && b == rx_word(0));
+			if (failures == f0) {
+				chip.od_back_read = 1;
+				chip.od_back = rx_word(0);
+				printf("    wrote 0x%04X, reads 0x%04X: bit of I/O%u %s\n",
+				       probe, chip.od_back, opt.pin,
+				       chip.od_back & bit ? "KEPT" : "NOT kept");
+			}
+		}
+	}
+
+	/* Back to the saved value, by the register layer. */
+	if (!stop && failures == f0) {
+		guard_set(G_OPENDRAIN, chip.od_saved, 0);
+		tap_on();
+		r = ad5593r_write_reg(&chip.dev, od, 0, chip.od_saved);
+		tap_off();
+		tap_dump("      ");
+		if (!stop)
+			check("write_reg GPIO_OPENDRAIN_CONFIG, the saved value: one write 0C hi lo",
+			      r == 0 && tap_n() == 1 &&
+			      write_ok(0, C_OD, chip.od_saved));
+	}
+	/* Confirmed by the bytes on the bus (tap), not by the library. */
+	if (!stop && failures == f0) {
+		tap_on();
+		r = ad5593r_read_reg(&chip.dev, od, 0, &b);
+		tap_off();
+		tap_dump("      ");
+		if (!stop) {
+			int ok = !r && tap_n() == 1 &&
+				 read_ok(0, P_REG_RD | C_OD) &&
+				 rx_word(0) == chip.od_saved && b == rx_word(0);
+
+			if (ok)
+				chip.od_dirty = 0;
+			printf("    GPIO_OPENDRAIN_CONFIG now: %s, 0x%04X\n",
+			       rstr(r, s, sizeof(s)),
+			       tap_n() == 1 ? rx_word(0) : (unsigned)b);
+			check("GPIO_OPENDRAIN_CONFIG reads its value from before",
+			      ok);
+		}
+	}
+	chip.opendrain = outcome(f0);
+	guard_set(G_READ, 0, 0);
+	/* After any failure or a signal: the program's own transfers. */
+	restore_od();
+}
+
 /* --- run ----------------------------------------------------------------- */
 
 static void run_chip(void)
@@ -1402,7 +1564,7 @@ static void run_chip(void)
 
 	printf("\nChip at 0x%02X (vref %.4f V)\n", opt.addr, (double)opt.vref);
 	chip.state = "error";
-	chip.lines = chip.inputs = chip.outputs = "skipped";
+	chip.lines = chip.inputs = chip.outputs = chip.opendrain = "skipped";
 	i2c_lock(bus);
 	guard.addr = opt.addr;
 	guard.mode = G_READ;
@@ -1419,19 +1581,24 @@ static void run_chip(void)
 			chip.lines = "not_run";
 		else if (opt.level == LEVEL_INPUTS)
 			chip.inputs = "not_run";
-		else
+		else if (opt.level == LEVEL_OUTPUTS)
 			chip.outputs = "not_run";
+		else
+			chip.opendrain = "not_run";
 	} else if (!stop && opt.level == LEVEL_LINES) {
 		lines_part();
 	} else if (!stop && opt.level == LEVEL_INPUTS) {
 		inputs_part();
 	} else if (!stop && opt.level == LEVEL_OUTPUTS) {
 		outputs_part();
+	} else if (!stop && opt.level == LEVEL_OPENDRAIN) {
+		opendrain_part();
 	}
 	/* Also after an abort or a signal. */
 	guard_set(G_READ, 0, 0);
 	restore_seq();
 	restore_dac();
+	restore_od();
 	if (stop && !aborted)
 		chip.state = "interrupted";
 out:
@@ -1461,10 +1628,11 @@ static void summary(void)
 	printf(" init_reads=%u init_writes=%u", chip.init_reads, chip.init_writes);
 	if (chip.dev.magic)
 		printf(" read_only_writes=%u", chip.read_only_writes);
-	printf(" vref_v=%.4f level=%s lines=%s inputs=%s outputs=%s seq_restored=%s dac_restored=%s library_unexpected_writes=%u failed=%d\n",
+	printf(" vref_v=%.4f level=%s lines=%s inputs=%s outputs=%s opendrain_probe=%s seq_restored=%s opendrain_restored=%s dac_restored=%s library_unexpected_writes=%u failed=%d\n",
 	       (double)opt.vref, level_names[opt.level], chip.lines,
-	       chip.inputs, chip.outputs,
+	       chip.inputs, chip.outputs, chip.opendrain,
 	       chip.seq_dirty ? "NO" : chip.seq_wrote ? "yes" : "n/a",
+	       chip.od_dirty ? "NO" : chip.od_wrote ? "yes" : "n/a",
 	       chip.dac_dirty ? "NO" : chip.dac_wrote ? "yes" : "n/a",
 	       lib_bad.n, chip.failed);
 	for (k = 0; k < lib_bad.n && k < LIST_MAX; k++) {
@@ -1542,6 +1710,16 @@ static void summary(void)
 		printf("SUMMARY outputs ldac_mode=%u%u all_dac=%u dac_channels=0x%02X rewritten=%u\n",
 		       chip.reg[C_LDAC] >> 1 & 1u, chip.reg[C_LDAC] & 1u,
 		       g >> 6 & 1u, chip.reg[C_DAC] & 0xffu, chip.rewritten);
+	if (chip.od_read) {
+		printf("SUMMARY opendrain pin=%u gpio_config=0x%04X before=0x%04X",
+		       opt.pin, chip.od_gpio_config, chip.od_saved);
+		if (chip.od_back_read)
+			printf(" written=0x%04X read_back=0x%04X bit_kept=%s\n",
+			       chip.od_saved | 1u << opt.pin, chip.od_back,
+			       chip.od_back >> opt.pin & 1u ? "yes" : "no");
+		else
+			printf(" bit_kept=NOT_MEASURED\n");
+	}
 }
 
 /* --- main ---------------------------------------------------------------- */
@@ -1566,7 +1744,7 @@ static void on_alarm(int sig)
 
 static void usage(const char *argv0)
 {
-	printf("usage: %s -b bus [-a addr] [-v vref] [-l | -i | -o]\n"
+	printf("usage: %s -b bus [-a addr] [-v vref] [-l | -i | -o | -g pin]\n"
 	       "  -b bus    /dev/i2c-<bus>; required\n"
 	       "  -a addr   10 or 11 (hex), the address set by the A0 pin. Default 10\n"
 	       "  -v vref   reference voltage of the chip, in V, 1 to 5.5. Default 2.5;\n"
@@ -1576,7 +1754,9 @@ static void usage(const char *argv0)
 	       "  -l        also reads the digital inputs (pointer 0x60); reads only\n"
 	       "  -i        also WRITES ADC_SEQ to convert the ADC pins and the\n"
 	       "            temperature, and writes back its value\n"
-	       "  -o        also WRITES each DAC pin with the code it holds\n",
+	       "  -o        also WRITES each DAC pin with the code it holds\n"
+	       "  -g pin    0 to 7, not a digital output: also WRITES its bit of\n"
+	       "            GPIO_OPENDRAIN_CONFIG, reads it back, writes it back\n",
 	       argv0);
 }
 
@@ -1589,7 +1769,7 @@ static int parse(int argc, char **argv)
 
 	opt.vref = 2.5f;
 	opt.addr = 0x10;
-	while ((c = getopt(argc, argv, "b:a:v:lio")) != -1) {
+	while ((c = getopt(argc, argv, "b:a:v:liog:")) != -1) {
 		switch (c) {
 		case 'b':
 			v = strtoul(optarg, &end, 10);
@@ -1624,6 +1804,14 @@ static int parse(int argc, char **argv)
 			break;
 		case 'o':
 			opt.level = LEVEL_OUTPUTS;
+			levels++;
+			break;
+		case 'g':
+			v = strtoul(optarg, &end, 10);
+			if (*end || end == optarg || v > 7)
+				return -1;
+			opt.pin = (unsigned)v;
+			opt.level = LEVEL_OPENDRAIN;
 			levels++;
 			break;
 		default:
@@ -1679,7 +1867,9 @@ int main(int argc, char **argv)
 	       "reads only, also the digital inputs" :
 	       opt.level == LEVEL_INPUTS ?
 	       "WRITES ADC_SEQ to convert, then its value back" :
-	       "WRITES each DAC with the code it holds");
+	       opt.level == LEVEL_OUTPUTS ?
+	       "WRITES each DAC with the code it holds" :
+	       "WRITES one bit of GPIO_OPENDRAIN_CONFIG, then its value back");
 	printf("built with GCC %s\n", __VERSION__);
 
 	memset(&sa, 0, sizeof(sa));
@@ -1739,6 +1929,9 @@ int main(int argc, char **argv)
 		       chip.seq_saved);
 	if (chip.dac_dirty)
 		printf("\nWARNING: a DAC input register NOT restored (see the lines above)\n");
+	if (chip.od_dirty)
+		printf("\nWARNING: GPIO_OPENDRAIN_CONFIG NOT restored (was 0x%04X)\n",
+		       chip.od_saved);
 	for (i = 0; i < lib_bad.n && i < LIST_MAX; i++) {
 		printf("\nWARNING: LIBRARY WRITE not expected: %02X %02X %02X (%s = 0x%02X%02X)",
 		       lib_bad.tx[i][0], lib_bad.tx[i][1], lib_bad.tx[i][2],

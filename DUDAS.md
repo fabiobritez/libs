@@ -15,13 +15,9 @@ Cómo leer la columna "Quién":
 
 | # | Duda | Quién |
 |---|---|---|
-| 5 | ¿`i2c` ofrece una función que diga si un error fue un NACK? Quedó en esperar a que una librería la necesite. `ltc297x` reconoce el NACK por su cuenta (tres códigos) | Dueño |
-| 6 | Tap y corte en `spi` y `mmio`: hoy solo los tiene `i2c`. ¿Los va a necesitar la herramienta de bring-up? | Dueño |
 | 7 | Paquete `.tar.gz` por target y repositorio de paquetes: sin definir | Dueño |
-| 7c | Resuelta el 2026-11-30: `ad5593r` se rehízo como librería de un chip según el datasheet (0.2.0), con función de cada pin, ADC, temperatura, DAC y pines digitales. Queda una decisión: al pasar un pin a drenador abierto, la librería escribe primero la salida y después el drenador abierto, así que el pin maneja en push-pull un instante. ¿Se acepta, o se mide si el chip guarda el bit al revés? | Dueño / Medir |
-| 7d | `ads7953` lee un canal por llamada. El programa de prueba intercepta él mismo las llamadas al kernel para frenar tramas no permitidas, porque `spi` no tiene un punto de observación como el de `i2c` (ver la 6) | Dueño |
-| 7e | `emc2305`: dos criterios de la librería donde el datasheet no define, los dos sobre el chip. Una cuenta de tacómetro en el máximo (8191) se informa como 0 RPM. Un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Son deducciones: se confirman con la 24 | Medir |
-| 7f | Si5351: el datasheet no trae el mapa de registros; remite a las notas AN619 (10-MSOP y 20-QFN) y AN1234 (16-QFN). Hace falta la nota en la carpeta de datasheets y saber el encapsulado del chip | Dueño / Firmware |
+| 7e | `emc2305`: dos criterios de la librería donde el datasheet no define, los dos sobre el chip. Una cuenta de tacómetro en el máximo (8191) se informa como 0 RPM. Un objetivo con el byte alto en `0xFF` se toma como ventilador apagado. Son deducciones. La primera se confirma con la 24. Para la segunda no hay paso de prueba: hace falta una placa que use el algoritmo de velocidad | Medir |
+| 7f | Si5351: el chip es un Si5351A preprogramado de fábrica en 20-QFN (8 salidas), así que el mapa de registros es el de la nota AN619. Falta la nota en la carpeta de datasheets | Dueño |
 
 ## Datos de las placas que faltan
 
@@ -50,7 +46,7 @@ placa y con qué opciones.
 | 20 | `MFR_VOUT_PEAK` del LTC2975 después de un borrado: el datasheet dice `0xF800`, que en su formato serían 7,75 V | Medir |
 | 21 | TPS6287: qué hace el chip al recibir el mismo código que ya tiene (¿inicia una rampa, mueve PG?) | Medir |
 | 22 | SX1509B: si el latch de salida guarda lo que se escribe mientras la línea es entrada (decide si hay un pulso al pasarla a salida) | Medir |
-| 23 | AD5593R: qué hace un pin cuando ninguna función lo reclama; si cambiar el modo de carga del DAC copia valores pendientes; si releer un DAC funciona después de una lectura del ADC (el paso de ADC del programa de prueba ya lo informa); si configurar un pin cambia la función de otro que tiene dos | Medir |
+| 23 | AD5593R: **si el chip guarda el bit de drenador abierto de un pin que todavía no es salida** (pedido por el dueño: decide el orden de `set_function`); qué hace un pin cuando ninguna función lo reclama; si cambiar el modo de carga del DAC copia valores pendientes; si releer un DAC funciona después de una lectura del ADC (el paso de ADC del programa de prueba ya lo informa); si configurar un pin cambia la función de otro que tiene dos | Medir |
 | 24 | EMC2305: las RPM que da la librería contra la velocidad real del ventilador (el datasheet se contradice sobre si la cuenta es de una vuelta o de media); qué cuenta da un canal sin ventilador | Medir |
 
 ## Riesgos conocidos, sin acción pendiente
@@ -86,6 +82,10 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 | 2 | `VIN_ON` y `VIN_OFF` del LTC2975 en 3,1 y 2,9 V, debajo de los 4,5 V desde donde el chip especifica su exactitud | Valor de referencia del ejemplo: lo fija cada aplicación. El aviso queda comentado junto al valor |
 | 3 | Límites de las tensiones de núcleo fuera del rango con exactitud especificada del supervisor rápido | Ídem |
 | 4 | El −40 °C del LTC2975: ¿falla, aviso o los dos? | Ídem. El ejemplo lo toma como el de falla |
+| 5 | ¿`i2c` ofrece una función que diga si un error fue un NACK? | Por ahora no. Cada librería reconoce el NACK por su cuenta |
+| 7c | `ad5593r`: al pasar un pin a drenador abierto se escribe primero la salida, y el pin maneja en push-pull un instante | Se mide si el chip guarda el bit de drenador abierto escrito antes (duda 23). Según el resultado se invierte el orden |
+| 6 | Tap y corte en `spi` y `mmio` | `spi` gana un tap como el de `i2c`. Corte, en ninguno. `mmio` no gana nada hasta que la herramienta de bring-up lo pida |
+| 7d | ¿`ads7953_check` pasa a usar el tap de `spi` en lugar de definir su propio `ioctl()`? | No había nada que decidir: se queda como está. Su guarda frena una trama no permitida antes de que salga y además inyecta errores; el tap solo ve la trama después de enviada |
 | 7b | Funciones de `sx1509b` que hoy ningún ejemplo usa (escribir salidas y dirección) | Se quedan: la librería cubre el chip según el datasheet |
 | 11 | ¿Las tensiones de núcleo del LTC2975 son las mismas que las de los TPS6287? | Es de cada aplicación. El modo `configure` del ejemplo es de referencia |
 | 16 | Nombres de red del ejemplo | Son marcadores de referencia: los pone cada aplicación |
@@ -94,5 +94,5 @@ ejemplo, como valores de referencia que cada aplicación cambia.
 
 ## Esperando documentación
 
-- Si5351: su librería arranca cuando esté la nota de aplicación con el mapa
-  de registros (ver la 7f).
+- Si5351: su librería arranca cuando esté la nota AN619, con el mapa de
+  registros (ver la 7f).

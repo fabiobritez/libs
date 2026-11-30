@@ -4,6 +4,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.3.0] - sin publicar
+
+### Agregado
+
+- `spi_set_tap`: un callback que se llama después de cada `spi_xfer` y
+  `spi_xfer16` que pasó la validación de argumentos, con el handle tomado,
+  con el ancho de palabra (8 o 16), las palabras pedidas, `tx`, `rx` (solo
+  si el resultado es 0) y el resultado. Uno por handle; `NULL` lo saca. Sin
+  corte: en SPI no hay ACK ni timeouts del chip.
+- `spi_check` comprueba el tap: ninguna llamada rechazada le llega, ve los
+  dos `-EFAULT` sin trama y `NULL` lo saca (sin opciones); con `-x`, una
+  llamada por transferencia con sus datos y su resultado.
+
 ## [0.2.0] - sin publicar
 
 ### Agregado

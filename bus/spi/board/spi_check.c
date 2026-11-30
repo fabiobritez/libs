@@ -11,7 +11,9 @@
  * -m changes the clock mode of each node and puts it back (no frame).
  * -x sends the frames given on the command line to one node, in the mode
  * given with -M; with -b 16, as 16-bit words, one spi_xfer16 per word.
- * What comes back is printed, never checked.
+ * What comes back is printed, never checked. The tap is checked on the
+ * calls each level already makes: rejected calls and kernel errors by
+ * default, every frame with -x.
  *
  * Exit status: 0 if every check passed, 1 otherwise, also when no node
  * could be opened. Lines marked "ok" or "FAIL" are checks; everything else
@@ -49,6 +51,9 @@
 #define THREAD_ROUNDS 1000
 #define SENTINEL 0xa5
 #define SENTINEL16 0xa5a5
+/* Tap entries kept, and bytes of tx and rx kept per entry. */
+#define LOG_MAX 64
+#define LOG_BYTES 16
 #define BUFSIZ_PATH "/sys/module/spidev/parameters/bufsiz"
 #define CLK_SUMMARY "/sys/kernel/debug/clk/clk_summary"
 /* Input clock of the HPS SPI masters in the socfpga device tree. */
@@ -176,6 +181,92 @@ static int all_bytes(const uint8_t *p, size_t len, uint8_t v)
 		if (p[i] != v)
 			return 0;
 	return 1;
+}
+
+/* --- tap ---------------------------------------------------------------- */
+
+struct tap_entry {
+	unsigned bits;
+	size_t words;
+	const void *tx_ptr;
+	int rx_null;
+	uint8_t tx[LOG_BYTES], rx[LOG_BYTES];
+	int result;
+};
+
+struct tap_log {
+	int copy_tx;		/* 0 when tx may be unreadable */
+	unsigned count;
+	struct tap_entry e[LOG_MAX];
+};
+
+static struct tap_log tlog;
+
+static size_t min_size(size_t a, size_t b)
+{
+	return a < b ? a : b;
+}
+
+static void tap(void *ctx, unsigned bits, const void *tx, const void *rx,
+		size_t words, int result)
+{
+	struct tap_log *log = ctx;
+	struct tap_entry *e;
+	size_t n = min_size(words * (bits / 8), LOG_BYTES);
+
+	if (log->count < LOG_MAX) {
+		e = &log->e[log->count];
+		e->bits = bits;
+		e->words = words;
+		e->tx_ptr = tx;
+		e->rx_null = rx == NULL;
+		memset(e->tx, 0, sizeof(e->tx));
+		memset(e->rx, 0, sizeof(e->rx));
+		if (tx && log->copy_tx)
+			memcpy(e->tx, tx, n);
+		if (rx)
+			memcpy(e->rx, rx, n);
+		e->result = result;
+	}
+	log->count++;
+}
+
+static int tap_on(struct spi *dev, int copy_tx)
+{
+	tlog.count = 0;
+	tlog.copy_tx = copy_tx;
+	return spi_set_tap(dev, tap, &tlog);
+}
+
+static void tap_off(struct spi *dev)
+{
+	spi_set_tap(dev, NULL, NULL);
+}
+
+/*
+ * Entry k shows one call with these arguments and result: rx is what the
+ * caller got, or NULL to expect none. Entries past LOG_MAX are not kept.
+ */
+static int tap_saw(unsigned k, unsigned bits, const void *tx, const void *rx,
+		   size_t words, int result)
+{
+	const struct tap_entry *e;
+	size_t n = min_size(words * (bits / 8), LOG_BYTES);
+
+	if (k >= tlog.count)
+		return 0;
+	if (k >= LOG_MAX)
+		return 1;
+	e = &tlog.e[k];
+	if (e->bits != bits || e->words != words || e->result != result ||
+	    e->rx_null != (rx == NULL) || (e->tx_ptr == NULL) != (tx == NULL))
+		return 0;
+	/* Without the copy, only the pointer: tx may be unreadable. */
+	if (!tlog.copy_tx)
+		return e->tx_ptr == tx;
+	if (tx && memcmp(e->tx, tx, n))
+		return 0;
+	return !rx || !memcmp(e->rx, rx, n);
 }
 
 /* --- configuration, read from the kernel on a descriptor of our own ----- */
@@ -403,7 +494,8 @@ static void no_hardware(void)
 	all = spi_close(NULL) == -EINVAL && spi_lock(NULL) == -EINVAL &&
 	      spi_unlock(NULL) == -EINVAL && spi_set_mode(NULL, 0) == -EINVAL &&
 	      spi_xfer(NULL, buf, buf, 1) == -EINVAL &&
-	      spi_xfer16(NULL, w, w, 1) == -EINVAL;
+	      spi_xfer16(NULL, w, w, 1) == -EINVAL &&
+	      spi_set_tap(NULL, tap, &tlog) == -EINVAL;
 	check("every function gives -EINVAL for a NULL handle", all);
 	check("... and leaves its outputs unchanged",
 	      all_bytes(buf, sizeof(buf), SENTINEL) &&
@@ -507,11 +599,14 @@ static int test_no_frame(const char *path, struct spi *dev)
 	uint8_t tx[4], rx[4];
 	void *page;
 	long pagesz;
-	int all, r, zfd;
+	int all, r, zfd, tap_set, tap_seen = 0;
+	unsigned rejected;
 	char str[32];
 
 	read_cfg(path, &before);
 
+	tap_set = tap_on(dev, 1) == 0;
+	check("spi_set_tap gives 0", tap_set);
 	memset(rx, SENTINEL, sizeof(rx));
 	memset(tx, 0, sizeof(tx));
 	all = spi_xfer(dev, tx, rx, 0) == -EINVAL &&
@@ -540,6 +635,8 @@ static int test_no_frame(const char *path, struct spi *dev)
 	all = spi_set_mode(dev, 4) == -EINVAL &&
 	      spi_set_mode(dev, UINT_MAX) == -EINVAL;
 	check("spi_set_mode above 3 gives -EINVAL", all);
+	tap_off(dev);
+	rejected = tlog.count;
 
 	/*
 	 * A tx buffer the kernel cannot read: in Linux 4.1 spidev copies tx
@@ -552,6 +649,8 @@ static int test_no_frame(const char *path, struct spi *dev)
 	if (zfd >= 0 && pagesz > 0)
 		page = mmap(NULL, (size_t)pagesz, PROT_NONE, MAP_PRIVATE, zfd, 0);
 	if (page != MAP_FAILED) {
+		/* The tap must not read tx here: the page is unreadable. */
+		tap_on(dev, 0);
 		memset(rx, SENTINEL, sizeof(rx));
 		r = spi_xfer(dev, page, rx, sizeof(rx));
 		printf("  spi_xfer with an unreadable tx: %s\n",
@@ -565,12 +664,26 @@ static int test_no_frame(const char *path, struct spi *dev)
 		check("kernel error passed unchanged (-EFAULT)", r == -EFAULT);
 		check("... with rx unchanged",
 		      w[0] == SENTINEL16 && w[1] == SENTINEL16);
+		tap_off(dev);
+		all = tlog.count == 2 &&
+		      tap_saw(0, 8, page, NULL, sizeof(rx), -EFAULT) &&
+		      tap_saw(1, 16, page, NULL, 2, -EFAULT);
+		check("tap: once per call, bits, words, -EFAULT, rx NULL", all);
+		tap_seen = 1;
+		r = spi_xfer(dev, page, rx, sizeof(rx));
+		check("NULL removes the tap (another -EFAULT call)",
+		      r == -EFAULT && tlog.count == 2);
 		munmap(page, (size_t)pagesz);
 	} else {
 		printf("  unreadable tx: cannot map a page, skipped\n");
 	}
 	if (zfd >= 0)
 		close(zfd);
+	/* 0 calls proves something only if the tap was set and was seen. */
+	if (tap_set && tap_seen)
+		check("no rejected call reached the tap", rejected == 0);
+	else
+		printf("  rejected calls and the tap: tap not set or never seen, skipped\n");
 
 	/* Never a default mode: a write would stay on the node. */
 	if (before.err) {
@@ -698,7 +811,7 @@ static void mode_round_trip(const char *path)
  * -b 16: every word of every -w is one spi_xfer16 of one word, so chip
  * select goes up between words. Stops at the first error.
  */
-static int frames16(struct spi *dev)
+static int frames16(struct spi *dev, unsigned *sent, int *tap_ok)
 {
 	struct timespec t0, t1;
 	unsigned k, n = 0;
@@ -716,7 +829,9 @@ static int frames16(struct spi *dev)
 			now(&t0);
 			r = spi_xfer16(dev, &tx, &rx, 1);
 			now(&t1);
-			n++;
+			if (!tap_saw(n, 16, &tx, r ? NULL : &rx, 1, r))
+				*tap_ok = 0;
+			*sent = ++n;
 			if (r) {
 				printf("  frame %u (one 16-bit word): tx 0x%04X: %s in %ld us\n",
 				       n, tx, rstr(r, str, sizeof(str)),
@@ -738,8 +853,8 @@ static void transfers(const char *path, struct spi *dev)
 	struct timespec t0, t1;
 	struct cfg c0, c1;
 	sigset_t old;
-	unsigned k, cur;
-	int r, ok = 1;
+	unsigned k, cur, sent = 0;
+	int r, ok = 1, tap_ok = 1;
 	char str[32];
 
 	printf("  transfers (-x): %u -w in mode %d, %d-bit words, at the node's speed; rx not checked\n",
@@ -763,8 +878,9 @@ static void transfers(const char *path, struct spi *dev)
 		return;
 	}
 
+	tap_on(dev, 1);
 	if (opt.bits == 16)
-		ok = frames16(dev);
+		ok = frames16(dev, &sent, &tap_ok);
 	for (k = 0; opt.bits == 8 && r == 0 && k < opt.n_ops; k++) {
 		const struct op *o = &opt.ops[k];
 		uint8_t *rxp = o->kind == 'W' ? NULL : rx;
@@ -773,6 +889,10 @@ static void transfers(const char *path, struct spi *dev)
 		now(&t0);
 		r = spi_xfer(dev, o->kind == 'r' ? NULL : o->tx, rxp, o->len);
 		now(&t1);
+		if (!tap_saw(k, 8, o->kind == 'r' ? NULL : o->tx,
+			     r ? NULL : rxp, o->len, r))
+			tap_ok = 0;
+		sent++;
 		printf("  frame %u (%s, %u bytes): %s in %ld us\n", k + 1,
 		       o->kind == 'w' ? "full duplex" :
 		       o->kind == 'W' ? "write only, rx NULL" :
@@ -792,6 +912,9 @@ static void transfers(const char *path, struct spi *dev)
 	}
 	check(opt.bits == 16 ? "every spi_xfer16 returned 0 (rx not checked)" :
 	      "every spi_xfer returned 0 (rx not checked)", ok);
+	tap_off(dev);
+	check("tap: once per transfer, with bits, words, tx, rx, result",
+	      tap_ok && tlog.count == sent);
 
 	r = spi_set_mode(dev, cur);
 	read_cfg(path, &c1);

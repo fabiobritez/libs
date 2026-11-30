@@ -15,7 +15,7 @@ extern "C" {
 #endif
 
 #define SPI_VERSION_MAJOR 0
-#define SPI_VERSION_MINOR 2
+#define SPI_VERSION_MINOR 3
 #define SPI_VERSION_PATCH 0
 
 /* One open spidev node, that is, one chip select. Opaque: only spi_open
@@ -87,6 +87,22 @@ int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len);
  */
 int spi_xfer16(struct spi *dev, const uint16_t *tx, uint16_t *rx,
 	       size_t words);
+
+/*
+ * Tap: called after every spi_xfer and spi_xfer16 that passed argument
+ * checks, with the handle held and with the value the function returns;
+ * also when the kernel failed before any frame went out (-EFAULT).
+ * bits is 8 (tx and rx point to uint8_t) or 16 (to uint16_t); words is the
+ * count asked for. tx is NULL when the caller passed NULL (zeros went out).
+ * rx is NULL unless result is 0 and the caller asked for rx. tx is what
+ * was sent even if the caller's rx is the same buffer. The pointers are
+ * valid only during the call. The tap must be short and must not call the
+ * handle. One tap per handle; NULL removes it.
+ */
+int spi_set_tap(struct spi *dev,
+		void (*fn)(void *ctx, unsigned bits, const void *tx,
+			   const void *rx, size_t words, int result),
+		void *ctx);
 
 #ifdef __cplusplus
 }

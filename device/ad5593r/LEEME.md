@@ -418,11 +418,15 @@ traer lo que haya.
 | 2 | `ad5593r_check OPC -l` | Además lee el nivel de los pines configurados como entrada digital (puntero `0x60`) | **Solo lectura** |
 | 3 | `ad5593r_check OPC -v V -i` | Además convierte los pines configurados como entrada analógica y el sensor de temperatura: **escribe `ADC_SEQ`**, y lo vuelve a su valor | **Con acuerdo** |
 | 4 | `ad5593r_check OPC -v V -o` | Además escribe cada salida analógica **con el código que ya tiene** | **Con acuerdo**, con advertencia (8.7) |
+| 5 | `ad5593r_check OPC -g P` | Además, en el pin `P`, que no es salida digital, **escribe su bit de `GPIO_OPENDRAIN_CONFIG`** en 1, lo relee y lo vuelve a su valor: una medición | **Con acuerdo**, el de más riesgo (8.9) |
 
 **Ningún paso cambia la función de un pin ni el valor de una salida
 digital** (`set_function` y `set_lines` se prueban solo en el PC, sección
 5), ni un rango, la referencia, el modo de carga (`LDAC_MODE`) o el bloqueo,
-ni resetea el chip. Los pasos 2 a 4 hacen primero todo lo del paso 1 y
+ni resetea el chip. El paso 5 escribe un registro de función, pero solo el
+bit de drenador abierto de un pin que no es salida digital; el datasheet no
+dice qué efecto tiene ese bit en un pin así (8.9). Los pasos 2 a 5 hacen
+primero todo lo del paso 1 y
 **solo siguen si eso no tuvo ningún `FAIL`**; y se detienen en su primer
 `FAIL`, sin pasar al pin siguiente. "Con acuerdo" quiere decir el sí de la
 persona responsable de la placa, para ese comando y esa vez
@@ -436,12 +440,13 @@ en la dirección de `-a`, de un registro de control (`0x70`, `0x72` a
 los pines digitales (`0x60`) solo en el paso 2; el ADC (`0x40`) solo en el
 paso 3. Escrituras: ninguna en los pasos 1 y 2; en el 3, solo `ADC_SEQ` con
 el canal de la conversión en curso, con `TEMP` o con el valor que tenía; en
-el 4, solo el DAC del pin en curso con el código que tenía. Ante la primera
-transacción fuera de eso:
+el 4, solo el DAC del pin en curso con el código que tenía; en el 5, solo
+`GPIO_OPENDRAIN_CONFIG`, con el bit del pin elegido en 1 o con el valor que
+tenía. Ante la primera transacción fuera de eso:
 
-- **no llama más a la librería**, y vuelve `ADC_SEQ` (paso 3) o los
-  registros de los DAC (paso 4) a su valor, con transferencias propias, si
-  cambiaron;
+- **no llama más a la librería**, y vuelve `ADC_SEQ` (paso 3), los
+  registros de los DAC (paso 4) o `GPIO_OPENDRAIN_CONFIG` (paso 5) a su
+  valor, con transferencias propias, si cambiaron;
 - lista cada escritura que salió después del aborto, diciendo de quién es:
   `AFTER ABORT: ... (the program: restore)` o
   `(the LIBRARY: not expected)`;
@@ -451,7 +456,8 @@ transacción fuera de eso:
   escrito y lo que ese registro lee al final, y una línea
   `SUMMARY library_write register=... value=... now=...`; el total va en
   `library_unexpected_writes=` de `SUMMARY addr=`. **Lo que esas escrituras
-  dejaron no lo restaura nadie** (salvo un DAC en el paso 4);
+  dejaron no lo restaura nadie** (salvo un DAC en el paso 4 o
+  `GPIO_OPENDRAIN_CONFIG` en el paso 5);
 - termina con `ABORTED: ...` y `RESULT: FAIL (aborted: ...)`.
 
 La transacción que lo dispara ya llegó al chip: el control la detecta, no la
@@ -491,9 +497,11 @@ Con eso se decide:
 - **Solo se prueba lo que esa placa usa.** El paso 1 se corre siempre. El 2,
   si el firmware usa entradas digitales; el 3, si usa entradas analógicas o
   la temperatura; el 4, si usa salidas analógicas. Lo que la placa no usa
-  queda sin probar, y se anota así en el informe.
+  queda sin probar, y se anota así en el informe. El 5 no depende de lo que
+  use la placa: es una medición del chip, y se corre solo si la persona
+  responsable lo acuerda y elige el pin (8.9).
 - **Si la configuración del chip no se puede determinar desde el firmware,
-  se corre solo el paso 1.** El propio paso 1 muestra la configuración que
+  se corre solo el paso 1** (tampoco el 5). El propio paso 1 muestra la configuración que
   encontró, que es un dato para traer.
 - Si no se sabe qué referencia usa, no se corren los pasos 3 y 4 (las
   tensiones del paso 1 se muestran con 2,5 V y no valen).
@@ -520,8 +528,9 @@ Además:
 En los comandos de abajo, `OPC` son las opciones de la placa: `-b N` y, si el
 chip está en `0x11`, `-a 11` (por defecto `10`); por ejemplo `-b 1` o
 `-b 1 -a 11`. `-v` es la referencia en voltios, de 1 a 5,5, obligatoria en
-los pasos 3 y 4. `K` es un nombre corto para los archivos (el chip, si hay
-más de uno).
+los pasos 3 y 4. `P` es el pin del paso 5, de 0 a 7, que elige la persona
+responsable. `K` es un nombre corto para los archivos (el chip, si hay más de
+uno).
 
 ### 8.3 Los binarios
 
@@ -629,7 +638,7 @@ Chip at 0x10 (vref 2.5000 V)
 Y al final, estas líneas `SUMMARY` (con los valores de este chip):
 
 ```
-SUMMARY addr=0x10 state=ok init_reads=2 init_writes=0 read_only_writes=0 vref_v=2.5000 level=read_only lines=skipped inputs=skipped outputs=skipped seq_restored=n/a dac_restored=n/a library_unexpected_writes=0 failed=0
+SUMMARY addr=0x10 state=ok init_reads=2 init_writes=0 read_only_writes=0 vref_v=2.5000 level=read_only lines=skipped inputs=skipped outputs=skipped opendrain_probe=skipped seq_restored=n/a opendrain_restored=n/a dac_restored=n/a library_unexpected_writes=0 failed=0
 SUMMARY regs nop=0x0000 adc_seq=0x0000 gen_ctrl=0x0000 adc_config=0x0001 dac_config=0x0002 pulldwn_config=0x00FC ldac_mode=0x0000 gpio_config=0x0000 gpio_output=0x0000 gpio_input=0x0000 pd_ref_ctrl=0x0200 opendrain_config=0x0000 io_ts_config=0x0000
 SUMMARY config adc_range=x1 dac_range=x1 internal_ref=on pd_all=0 dac_powered_down=0x00 io_lock=0 all_dac=0 ldac_mode=00 adc_buffer=0 adc_precharge=0 seq_rep=0 seq_temp=0 seq_channels=0x00
 SUMMARY functions io0=adc io1=dac io2=pulldown io3=pulldown io4=pulldown io5=pulldown io6=pulldown io7=pulldown
@@ -663,7 +672,7 @@ Cómo leer la configuración:
 |---|---|
 | `SUMMARY vectors_and_arguments failed=N`, N > 0, y `RESULT: FAIL (vectors or argument checks failed: bus NOT opened ...)` | Parar. No se tocó ningún bus. Traer la salida |
 | `RESULT: FAIL (timeout in the argument checks ...)` | Parar. Una llamada inválida llegó al bus falso (no tocó ningún chip). Traer la salida |
-| `RESULT: FAIL (bad options)` | Revisar `OPC` contra esta guía (falta `-b`, `-a` distinto de `10`/`11`, `-v` fuera de 1 a 5,5 o ausente con `-i`/`-o`). No probar otras opciones por cuenta propia |
+| `RESULT: FAIL (bad options)` | Revisar `OPC` contra esta guía (falta `-b`, `-a` distinto de `10`/`11`, `-v` fuera de 1 a 5,5 o ausente con `-i`/`-o`, `-g` fuera de 0 a 7). No probar otras opciones por cuenta propia |
 | `ABORTED: ...` y `RESULT: FAIL (aborted: ...)` | **Grave**: la librería emitió algo que este paso no tenía que emitir (la línea `ABORTED` dice qué). Si hay líneas `WARNING: LIBRARY WRITE`, la librería escribió el chip: cada una dice qué registro, con qué valor y qué lee ahora, y **nadie lo restauró**. Parar, no correr ningún otro paso, avisar a la persona responsable de inmediato con esas líneas, no arrancar el firmware hasta que decida, y traer la salida |
 | `init: no write on the bus` FAIL, `init_writes=`, `read_only_writes=` o `library_unexpected_writes=` mayor que 0 | **Grave**, igual que el anterior |
 | `RESULT: FAIL (nothing tested: cannot open /dev/i2c-N)` | El adaptador no se abrió: ver la línea `i2c_open:` (`-ENOENT`: no existe ese bus; `-EBUSY`: ¿el firmware sigue corriendo?; `-EACCES`: falta ser root). Parar e informar |
@@ -798,7 +807,7 @@ lo del paso 1:
   ADC_SEQ reads its value from before                            ok
 ```
 
-y `level=inputs ... inputs=tested ... seq_restored=yes library_unexpected_writes=0 failed=0`
+y `level=inputs ... inputs=tested ... seq_restored=yes ... library_unexpected_writes=0 failed=0`
 en `SUMMARY addr=`, dos líneas más,
 
 ```
@@ -925,7 +934,114 @@ la salida depende de `LDAC_MODE`:
 - Un DAC apagado (`dac_powered_down`) sigue en alta impedancia; al volver,
   toma «su valor anterior» (p26), que es el mismo.
 
-### 8.9 Qué traer
+### 8.9 Paso 5: el bit de drenador abierto en un pin que no es salida (con acuerdo)
+
+**Qué mide y para qué sirve.** Para pasar un pin a drenador abierto,
+`set_function` escribe primero `GPIO_CONFIG` (el pin pasa a salida) y
+después `GPIO_OPENDRAIN_CONFIG`, como pide el datasheet (p41, tabla 28: el
+pin tiene que ser salida digital). Entre las dos escrituras el pin maneja la
+línea en push-pull un instante. El datasheet no dice si el bit de
+`GPIO_OPENDRAIN_CONFIG` escrito **antes** de que el pin sea salida queda
+guardado (`REGISTROS.md`, D24 y P12). Este paso mide solo eso: si el
+registro conserva el bit al releerlo, en el pin elegido y con la función que
+tiene. Es el dato que falta para decidir si vale la pena probar el orden
+inverso.
+
+**Qué hay que saber antes.** Es el paso de más riesgo de la guía: escribe un
+registro de configuración del chip. El pin lo elige la persona responsable de
+la placa, y tiene que ser uno que **no** sea salida digital (en
+`SUMMARY functions` del paso 1: ni `output`, ni `open_drain`, ni
+`output_input`, ni `open_drain_input`, ni un `other` con `gpio_out`).
+**El datasheet no dice qué efecto tiene ese bit en un pin que no es salida
+digital** (sea DAC, ADC, entrada, pull-down o tres estados): p41 solo pide
+que el pin sea salida digital. Por eso el pin tiene que ser uno **sin nada
+conectado**. Si no hay ninguno, el paso se corre solo si la persona
+responsable acepta de forma explícita el riesgo para lo que esté conectado a
+ese pin; y un pin configurado como DAC o ADC no está cubierto por el
+datasheet (tampoco ningún otro, pero en esos el pin está manejando o
+midiendo algo). Pedir el acuerdo diciendo qué pin, qué función tiene, qué
+hay conectado y esto último.
+
+Correrlo solo si el paso 1 dio `RESULT: PASS`, con el pin elegido por la
+persona responsable y con su sí.
+
+**Qué hace, además del paso 1** (solo si esa parte no tuvo ningún `FAIL`),
+en el pin `P`, por la capa de registros:
+
+1. Lee `GPIO_CONFIG` y `GPIO_OPENDRAIN_CONFIG`.
+2. Si el pin es salida digital (su bit de `GPIO_CONFIG` en 1), si su bit de
+   `GPIO_OPENDRAIN_CONFIG` ya está en 1, o si el chip está bloqueado
+   (`IO_LOCK` en 1, que haría ignorar la escritura), **no escribe nada** y
+   lo dice: `opendrain_probe=skipped_output`, `skipped_already_set` o
+   `skipped_io_lock`. No son fallas.
+3. Escribe `GPIO_OPENDRAIN_CONFIG` con el bit del pin en 1 y los demás como
+   estaban.
+4. Lo relee: si el bit sigue en 1, el chip lo guardó.
+5. Lo vuelve al valor que tenía y lo relee.
+
+**El pin nunca pasa a ser salida y no escribe ningún otro registro.** Ante
+el primer `FAIL` no sigue. Si algo falla después de la escritura, el control
+aborta o llega Ctrl-C, `SIGTERM`, `SIGHUP` o `SIGQUIT`, **igual vuelve
+`GPIO_OPENDRAIN_CONFIG` a su valor** (con transferencias propias, hasta tres
+intentos); solo un `kill -9` o un corte en el medio lo dejarían con el bit
+puesto.
+
+```sh
+./ad5593r_check$S OPC -g P > ad_g_K.txt 2>&1; echo "exit=$?" >> ad_g_K.txt
+tail -n 16 ad_g_K.txt
+```
+
+**Si está bien.** La segunda línea termina en
+`level opendrain_probe (WRITES one bit of GPIO_OPENDRAIN_CONFIG, then its value back)`.
+Después de lo del paso 1 (acá con `-g 2`):
+
+```
+  open-drain bit on I/O2, not a digital output (-g): kept or not?
+      0x10 read 78 -> 00 00, 0
+      0x10 read 7C -> 00 00, 0
+    GPIO_CONFIG 0x0000, GPIO_OPENDRAIN_CONFIG 0x0000
+      0x10 WRITE 0C 00 04, 0
+  write_reg GPIO_OPENDRAIN_CONFIG, the pin's bit set: one write 0C hi lo ok
+      0x10 read 7C -> 00 04, 0
+  GPIO_OPENDRAIN_CONFIG read back after the write                ok
+    wrote 0x0004, reads 0x0004: bit of I/O2 KEPT
+      0x10 WRITE 0C 00 00, 0
+  write_reg GPIO_OPENDRAIN_CONFIG, the saved value: one write 0C hi lo ok
+      0x10 read 7C -> 00 00, 0
+    GPIO_OPENDRAIN_CONFIG now: 0, 0x0000
+  GPIO_OPENDRAIN_CONFIG reads its value from before              ok
+```
+
+y `level=opendrain_probe ... opendrain_probe=tested ... opendrain_restored=yes ... library_unexpected_writes=0 failed=0`
+en `SUMMARY addr=`, una línea más,
+
+```
+SUMMARY opendrain pin=2 gpio_config=0x0000 before=0x0000 written=0x0004 read_back=0x0004 bit_kept=yes
+```
+
+`RESULT: PASS (0 failed, level opendrain_probe)` y `exit=0`.
+
+**Cómo leer el resultado** (`bit_kept=` en `SUMMARY opendrain`; las dos
+respuestas dan `PASS`, son el dato que se busca):
+
+- `bit_kept=yes`: el chip guarda el bit aunque el pin no sea salida; es el
+  dato que falta en D24 y P12. Que el pin arranque en drenador abierto al
+  habilitarlo después como salida no lo dice este paso: solo se ve con
+  osciloscopio (`REGISTROS.md`, M12).
+- `bit_kept=no` (en la línea de arriba, `NOT kept`): el chip no lo guarda.
+  El orden actual de la librería se queda.
+
+| Qué se ve | Qué hacer |
+|---|---|
+| `the read-only part failed: -g NOT run`, `opendrain_probe=not_run` | No se escribió nada. Parar e informar |
+| `opendrain_probe=skipped_output`, `skipped_already_set` o `skipped_io_lock` | No se escribió nada. Anotar; no elegir otro pin por cuenta propia: preguntarle a la persona responsable |
+| `ABORTED: ...`, `opendrain_probe=aborted` | **Grave**: la librería escribió otro valor u otro registro. Las líneas `WARNING: LIBRARY WRITE` dicen qué registro, con qué valor y qué lee ahora; `GPIO_OPENDRAIN_CONFIG` lo vuelve el programa, **cualquier otro registro queda como lo dejó la librería**. Parar, avisar a la persona responsable de inmediato con esas líneas, y no arrancar el firmware hasta que decida |
+| `WARNING: GPIO_OPENDRAIN_CONFIG NOT restored (was 0x....)` o `opendrain_restored=NO` | **Avisar de inmediato** a la persona responsable, con el valor del aviso y las líneas `GPIO_OPENDRAIN_CONFIG written back`. No restaurarlo a mano ni arrancar el firmware hasta que decida |
+| `bit_kept=NOT_MEASURED` | La escritura o la relectura fallaron antes de medir: ver el `FAIL` y `opendrain_restored=`. Parar e informar |
+| `RESULT: FAIL (interrupted ...)` | Llegó una señal; ver `opendrain_restored=`. Informar |
+| Cualquier otro `FAIL` | Parar e informar |
+
+### 8.10 Qué traer
 
 | Archivo | Paso |
 |---|---|
@@ -934,11 +1050,12 @@ la salida depende de `LDAC_MODE`:
 | `ad_l_K.txt` | 2, si se corrió |
 | `ad_i_K.txt` | 3, si se corrió |
 | `ad_o_K.txt` | 4, si se corrió |
+| `ad_g_K.txt` | 5, si se corrió |
 
 ```sh
 cd /tmp
 dmesg > ad_dmesg.txt 2>&1
-tar -cf ad_resultados.tar ad_md5.txt ad_1_*.txt ad_l_*.txt ad_i_*.txt ad_o_*.txt ad_dmesg.txt
+tar -cf ad_resultados.tar ad_md5.txt ad_1_*.txt ad_l_*.txt ad_i_*.txt ad_o_*.txt ad_g_*.txt ad_dmesg.txt
 ```
 
 (sacar de la lista los que no se generaron). Y el informe con el formato de
@@ -949,16 +1066,19 @@ usa esa parte del chip). En `CHIP EN ESTA PLACA`, sin copiar código: el bus
 y la dirección; la referencia y su valor; qué usa el firmware del chip y
 cómo lee las entradas analógicas; cómo configura cada pin (función, rango,
 qué hay conectado), para compararlo con las líneas `SUMMARY functions` y
-`SUMMARY config`; y, si hubo que dejar a uno solo de varios chips, cómo se
-hizo.
+`SUMMARY config`; si se corrió el paso 5, qué pin se eligió, qué función
+tenía y qué hay conectado; y, si hubo que dejar a uno solo de varios chips,
+cómo se hizo.
 
 Lo que el proyecto necesita (`REGISTROS.md`, sección 10.4): los registros
 (M1: `SUMMARY regs`, `config`, `functions`), la relectura de los DAC (M3:
 que `init` pase aunque el pin 0 o el 7 no sea DAC), con `-l` la palabra
-entera de `0x60` (M4), y con `-i` las conversiones, la temperatura y la
-relectura del DAC con la secuencia elegida (M5, D20).
+entera de `0x60` (M4), con `-i` las conversiones, la temperatura y la
+relectura del DAC con la secuencia elegida (M5, D20), y con `-g` si el chip
+guarda el bit de drenador abierto de un pin que no es salida
+(`SUMMARY opendrain`, D24, P12, M12).
 
-### 8.10 Planilla
+### 8.11 Planilla
 
 | ✓ | Paso | Comando | Tipo | Resultado esperado |
 |---|---|---|---|---|
@@ -968,8 +1088,9 @@ relectura del DAC con la secuencia elegida (M5, D20).
 | ☐ | 2 | `./ad5593r_check$S OPC -l` | Solo lectura | `lines=tested` (o `no_input_pins`), `RESULT: PASS (... level lines)` |
 | ☐ | 3 | `./ad5593r_check$S OPC -v V -i` | Con acuerdo | `inputs=tested seq_restored=yes`, `SUMMARY dac_readback_in_sequence` (dato), `RESULT: PASS (... level inputs)` |
 | ☐ | 4 | `./ad5593r_check$S OPC -v V -o` | Con acuerdo, advertencia | `outputs=tested dac_restored=yes` (o un `skipped_...`), `RESULT: PASS (... level outputs_same)` |
+| ☐ | 5 | `./ad5593r_check$S OPC -g P` | Con acuerdo, pin elegido por la persona responsable | `opendrain_probe=tested opendrain_restored=yes` (o un `skipped_...`), `bit_kept=` (dato), `RESULT: PASS (... level opendrain_probe)` |
 
-### 8.11 Opciones del programa
+### 8.12 Opciones del programa
 
 | Opción | Efecto |
 |---|---|
@@ -979,8 +1100,9 @@ relectura del DAC con la secuencia elegida (M5, D20).
 | `-l` | Lee el nivel de las entradas digitales; solo lectura |
 | `-i` | Convierte las entradas analógicas y la temperatura; escribe `ADC_SEQ` y lo vuelve a su valor |
 | `-o` | Reescribe cada DAC con su propio código |
+| `-g P` | En el pin `P` (0 a 7), que no es salida digital: escribe su bit de `GPIO_OPENDRAIN_CONFIG` en 1, lo relee y lo vuelve a su valor |
 
-`-l`, `-i` y `-o` no se combinan: un nivel por corrida. Opciones mal
+`-l`, `-i`, `-o` y `-g` no se combinan: un nivel por corrida. Opciones mal
 escritas dan `RESULT: FAIL (bad options)` y el uso.
 
 ## 9. Compilar

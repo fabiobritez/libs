@@ -32,6 +32,12 @@ las funciones del chip según el datasheet, sin nada de una placa.
 - `ad5593r_check`: `get_function` de los ocho pines en el nivel de solo
   lectura; nivel `-l`, el nivel de los pines de entrada digital (solo
   lectura); `-i` convierte también la temperatura.
+- `ad5593r_check -g P`: una medición (`REGISTROS.md` D24, P12, M12). En un
+  pin que no es salida digital pone en 1 su bit de `GPIO_OPENDRAIN_CONFIG`,
+  lo relee (`SUMMARY opendrain ... bit_kept=yes|no`) y lo vuelve a su
+  valor, también después de una falla, un aborto o una señal. No escribe
+  nada si el pin es salida, si el bit ya está en 1 o con `IO_LOCK` en 1.
+  Paso 5 de la guía (`LEEME.md` 8.9); la librería no cambia.
 
 ### Cambiado
 

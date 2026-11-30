@@ -6,7 +6,7 @@ una de dos funciones, `spi_xfer` (palabras de 8 bits) o `spi_xfer16`
 (palabras de 16), y cada llamada es un único `ioctl(SPI_IOC_MESSAGE(1))`.
 Es la base de los drivers de chips SPI; el primero va a ser el ADS7953.
 
-- Versión: `0.2.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Versión: `0.3.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
 - Dependencias: ninguna (`DEPENDS` vacío). Linkear con `-lpthread`.
 - No hay pruebas de PC (`test/`): la librería no tiene funciones puras. Los
   caminos de error que no necesitan el bus los prueba `spi_check`.
@@ -16,7 +16,7 @@ Es la base de los drivers de chips SPI; el primero va a ser el ADS7953.
 ```c
 #include "spi.h"
 
-const char *spi_version(void);                      /* "0.2.0+<commit>" */
+const char *spi_version(void);                      /* "0.3.0+<commit>" */
 
 int spi_open(const char *path, struct spi **out);   /* "/dev/spidev2.0" */
 int spi_close(struct spi *dev);
@@ -29,6 +29,11 @@ int spi_set_mode(struct spi *dev, unsigned mode);   /* 0 a 3 */
 int spi_xfer(struct spi *dev, const uint8_t *tx, uint8_t *rx, size_t len);
 int spi_xfer16(struct spi *dev, const uint16_t *tx, uint16_t *rx,
                size_t words);
+
+int spi_set_tap(struct spi *dev,
+                void (*fn)(void *ctx, unsigned bits, const void *tx,
+                           const void *rx, size_t words, int result),
+                void *ctx);
 ```
 
 Ejemplo: un ADS7953 en el bloque SPI de la FPGA (palabra de 16 bits), una
@@ -67,11 +72,11 @@ quedó afuera».
 - Toda función devuelve `0` o `-errno`. **En error no escribe ninguna salida**
   (`*out`, `rx`).
 - El orden de los parámetros es: handle, qué, salidas.
-- Argumentos inválidos dan `-EINVAL` y **no llegan al kernel**: handle o
+- Argumentos inválidos dan `-EINVAL` y **no llegan al kernel** (ni al tap): handle o
   salida `NULL`, `len` o `words` en cero, `tx` y `rx` en `NULL` a la vez,
   modo mayor que 3.
 - Más de 4096 bytes (`spi_xfer`) o 2048 palabras (`spi_xfer16`) da
-  `-EMSGSIZE`, también sin llegar al kernel (ver «Largo máximo»).
+  `-EMSGSIZE`, también sin llegar al kernel ni al tap (ver «Largo máximo»).
 
 ### Apertura y cierre
 
@@ -101,7 +106,7 @@ quedó afuera».
 ### Hilos y `spi_lock`
 
 - Cada handle tiene un mutex recursivo, y todo su estado (descriptor,
-  buffer de recepción) está bajo ese mutex. El tamaño de palabra no es
+  buffer de recepción, tap) está bajo ese mutex. El tamaño de palabra no es
   estado: va en cada transferencia.
 - **El lock es por chip select, no por bus.** Dos nodos del mismo
   controlador (`spidev0.0` y un futuro `spidev0.1`) tienen handles y mutex
@@ -280,6 +285,38 @@ copia deja parte de `rx` escrito. Para no depender de eso, `spi_xfer` y
 para palabras de 16 bits) y copian a `rx` solo si el
 `ioctl` salió bien y con el largo completo.
 
+### Tap
+
+`spi_set_tap(dev, fn, ctx)` instala un callback para el log de la
+herramienta de bring-up, o para que un programa de prueba vea toda trama
+que sale por un nodo:
+
+- se llama después de cada `spi_xfer` y `spi_xfer16` que pasó la validación
+  de argumentos, con el mismo valor que devuelve la función: después de
+  cada **intento** de transferencia. Si el kernel falla antes de mandar
+  (por ejemplo `-EFAULT`), no salió ninguna trama y el tap se llama igual,
+  con ese resultado. Cuando la trama sale, el tap la ve **después**: no
+  puede frenarla ni cambiar el resultado;
+- `bits` dice qué apuntan `tx` y `rx`: `8`, `uint8_t` (`spi_xfer`); `16`,
+  `uint16_t` (`spi_xfer16`). `words` es la cantidad pedida, en palabras de
+  ese ancho (en `spi_xfer`, bytes);
+- `tx` es el del que llama: `NULL` si pasó `NULL`, y entonces salieron
+  ceros. En un `-EFAULT`, `tx` puede no ser legible: el tap que lo copia
+  tiene que mirar `result` antes;
+- `rx` es `NULL` salvo que `result` sea `0` y el que llama haya pedido `rx`.
+  Es el buffer propio del handle, y el tap se llama antes de copiarlo al del
+  que llama: si `rx` y `tx` son el mismo buffer, el tap ve igual lo que se
+  mandó;
+- se llama con el handle tomado: tiene que ser corto y **no puede llamar al
+  handle**. Los punteros valen solo durante la llamada: el que quiera
+  guardarlos, los copia;
+- hay uno solo por handle. Pasar `NULL` lo saca;
+- es una función C con parámetros simples. Con cgo se escribe en C (en el
+  preámbulo); C nunca llama a Go.
+
+No hay corte como en `i2c`: en SPI no hay ACK ni timeouts del chip que
+contar.
+
 ### Los dos controladores en Linux 4.1
 
 | | DesignWare (`spi-dw`, `spidev0.0`, `spidev1.0`) | Altera (`spi-altera`, `spidev2.0`) |
@@ -337,8 +374,9 @@ así que agregar no rompe a nadie:
   ADS7953 en modo auto lee 16 canales con 16 `spi_xfer16`. Si el costo de un
   `ioctl` por trama resultara importante, se agrega una función para N
   tramas.
-- **Tap y corte**: `i2c` los tiene porque la especificación los pide para ese
-  bus. En `spi` se agregan si una herramienta los pide.
+- **Corte**: `i2c` lo tiene para no esperar timeouts en un bus trabado. En
+  SPI no hay ACK ni timeouts del chip que contar, así que no se agrega. El
+  tap sí está (ver «Tap»).
 
 ### Restricciones del header
 
@@ -362,7 +400,8 @@ Qué hace sin opciones:
 1. Informa `bufsiz` de `spidev` y, si `debugfs` está montado, el reloj de los
    DesignWare (`spi_m_clk`).
 2. Sin hardware: errores de `spi_open` (ruta que no existe, `/dev/null`, un
-   directorio, un archivo común en `/tmp`) y `-EINVAL` con handle `NULL`.
+   directorio, un archivo común en `/tmp`) y `-EINVAL` con handle `NULL`
+   (también `spi_set_tap`).
 3. Por cada nodo (`/dev/spidev0.0`, `1.0`, `2.0`): lo abre (ausente se
    informa y no es falla), muestra el driver del controlador y la
    configuración que tiene el kernel: modo con sus flags, orden de bits,
@@ -370,11 +409,16 @@ Qué hace sin opciones:
    `ideas.md` (solo informa).
 4. Prueba lo que no emite tramas:
    - argumentos inválidos de `spi_xfer`, `spi_xfer16` y `spi_set_mode`, con
-     salidas centinela que no cambian;
+     salidas centinela que no cambian, con el tap puesto (ver abajo);
    - un error del kernel sin trama: `spi_xfer` y `spi_xfer16` con un `tx` que
      el kernel no puede leer (una página sin permisos). En 4.1, `spidev` copia `tx` antes
      de empezar la transferencia, así que da `-EFAULT` sin tocar el bus. Se
-     comprueba que el código llega sin cambios y que `rx` no cambia;
+     comprueba que el código llega sin cambios y que `rx` no cambia, que el
+     tap ve las dos llamadas (ancho, palabras, el mismo `tx`, `rx` en
+     `NULL`, `-EFAULT`) y que, después de pasar `NULL`, una tercera llamada
+     igual da `-EFAULT` y ya no le llega. Solo si esto corrió (y
+     `spi_set_tap` dio 0) cuenta el check de que ninguna llamada rechazada
+     llegó al tap; si no, sale como `skipped`;
    - `spi_set_mode` con el modo que ya tiene el nodo (la librería no escribe
      nada) y el nodo queda igual, leído desde afuera. Si no se pudo leer el
      modo, esta prueba se saltea: nunca se usa un modo por defecto;
@@ -436,6 +480,9 @@ cada byte saldría como una trama de 16 bits, que el chip toma como comando.
 
 Por cada trama muestra lo que salió, lo que llegó (`rx (not checked)`), el
 resultado y el tiempo; con `-b 16`, como palabras (`tx 0x1200 rx 0x....`).
+Con el tap puesto durante las tramas, comprueba que se llamó una vez por
+transferencia, con el ancho, la cantidad de palabras, lo que salió, lo que
+llegó (o `NULL` con `-W` o si hubo error) y el resultado.
 **El programa no valida la respuesta**: con MISO al aire también da `0`. Lo
 que llegó lo interpreta la persona, con el datasheet del chip.
 
@@ -571,6 +618,7 @@ Traer de vuelta también esos archivos.
 | `-x`: `frame N ...: 0 in T us`, `tx ...`, `rx (not checked) ...` | Lo que se mandó, lo que llegó y cuánto tardó el `ioctl`. El `0` solo dice que el kernel hizo la transferencia; si `rx` es correcto lo decide la persona |
 | `-x -b 16`: `frame N (one 16-bit word): tx 0x1200 rx 0x.... (not checked)` | Una palabra por llamada. En el ejemplo del ADS7953: la tercera respuesta empieza con `4` (`0x4...`) y la cuarta con `2` (`0x2...`). Otra cosa: MISO al aire, modo o ancho de palabra mal, o DI04 = 1 |
 | `-x`: un `frame` con error | El código del kernel, sin cambios; las demás tramas no se mandan |
+| `tap: ...`, `NULL removes the tap ...` o `no rejected call reached the tap` con `FAIL` | El tap no vio lo que hizo la librería: traer la salida completa |
 | Algún `FAIL` en las pruebas | La librería no cumple lo que promete: traer la salida completa |
 | `RESULT: FAIL (bad options)` | Opciones mal escritas (también `-x` sin `-M`); la salida muestra el uso |
 
