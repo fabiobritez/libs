@@ -1,0 +1,3 @@
+# Levels of the device contract (test/contract.c) this library implements.
+bus i2c
+registers
