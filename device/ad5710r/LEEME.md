@@ -4,10 +4,10 @@ Driver del AD5710R: ocho canales de 16 bits, cada uno salida de corriente
 (IDAC, 0 a 50 mA) o de tensión (VDAC, 0 a `VREF` o 0 a 2 × `VREF`), con
 referencia interna de 2,5 V y un multiplexor de monitoreo, por SPI
 direccionable. Entra en el contrato común de dispositivos
-(`device/ltc297x/LEEME.md`, sección 1) con `bus spi` y `registers`, **sin
-cambiarlo**, y agrega una función de `init` con dirección (sección 1).
+(`device/ltc297x/LEEME.md`, sección 1) con `bus spi` y `registers`; la
+dirección del chip entra por `init`, como en I²C (sección 1).
 
-- Versión: `0.1.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Versión: `0.2.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
 - Dependencias (`DEPENDS`): `bus/spi`. Orden de link:
   `libad5710r.a libspi.a -lpthread`, los `.a` por ruta.
 - Fuente de cada registro, bit, ecuación y trama:
@@ -27,20 +27,19 @@ cada build de x86_64.
 | Punto del contrato | En este chip |
 |---|---|
 | Instancia | `magic`, `bus`; además `address` (0 a 3), `grade` y `revision` |
-| `init` | `init(dev, bus)`, como pide el contrato para SPI: el chip en la dirección 0. Solo lee |
+| `init` | `init(dev, bus, address)`, la forma del contrato: el chip en la dirección `address` (0 a 3). Solo lee |
 | `page` | Siempre 0; otro valor da `-EINVAL`. `pages` vale 0 en todos los descriptores |
 | Descriptor | Uno por registro documentado: **47**, de 1 o 2 bytes, `unit` vacío |
 | Flags comunes | `R`, `W`, `FMT_RAW`, `LIVE`, `EFFECT`, `DANGER`, `CLEARS`. `FMT_SCALED`, `SIGNED`, `NVM`, `NVM_WRITE`, `SLOW`, `READ_EFFECT` y `CONTEXT` están definidos (el contrato los pide) y ningún registro los lleva |
 
 **La dirección del chip.** El AD5710R comparte un chip select con hasta
 otros tres: cada trama lleva la dirección de los pines `A1:A0` (0 a 3), y el
-chip ignora las de otra dirección (REGISTROS.md, sección 2). El contrato fija
-`init(dev, bus)` para SPI, sin dirección. Sin cambiar el contrato, la
-librería agrega **`ad5710r_init_address(dev, bus, address)`**; `init(dev,
-bus)` es lo mismo con la dirección 0. Una herramienta que solo usa el
-contrato llega únicamente al chip 0 de cada nodo. **Propuesta para el
-contrato** (para que el dueño decida): que la forma SPI de `init` reciba,
-como la de I²C, un `unsigned addr` (0 en los chips que no se direccionan).
+chip ignora las de otra dirección (REGISTROS.md, sección 2). La dirección es
+un dato fijo de la instancia: `init(dev, bus, address)` la recibe, la guarda
+en `address` y va en cada trama, como en el driver no-OS de Analog Devices
+(REGISTROS.md, sección 12). El contrato da a `init` la misma forma en SPI y en
+I²C; una herramienta que solo usa el contrato llega a los cuatro chips de un
+nodo.
 
 **Sin nivel `values`.** Ningún registro tiene por sí solo un valor físico:
 un código del DAC es corriente o tensión según el tipo del canal
@@ -83,8 +82,7 @@ struct ad5710r_status {
 #define AD5710R_MON_AGND 5u
 #define AD5710R_MON_OTHER 0xffu
 
-int ad5710r_init(struct ad5710r *dev, struct spi *bus);
-int ad5710r_init_address(struct ad5710r *dev, struct spi *bus, unsigned address);
+int ad5710r_init(struct ad5710r *dev, struct spi *bus, unsigned address);
 
 /* capa de registros: la del contrato */
 int ad5710r_reg_count(const struct ad5710r *dev);
@@ -136,7 +134,7 @@ int r;
 
 r = spi_set_mode(bus, 0);                           /* el chip pide modo 0 */
 if (!r)
-	r = ad5710r_init_address(&dev, bus, 1);     /* solo lee */
+	r = ad5710r_init(&dev, bus, 1);             /* solo lee */
 if (!r)
 	r = ad5710r_get_dac_code(&dev, 3, &code);
 if (!r)
@@ -231,12 +229,12 @@ prendido), da 0.
 
 ## 4. `init`
 
-`init_address(dev, bus, address)` lee seis registros, cada uno en una trama
+`init(dev, bus, address)` lee seis registros, cada uno en una trama
 de un byte, con el handle tomado: `CHIP_TYPE`, `PRODUCT_ID_L`,
 `PRODUCT_ID_H`, `CHIP_GRADE`, `VENDOR_L`, `VENDOR_H`. Exige lo que da el
 datasheet: vendor `0x0456`, `CHIP_TYPE[3:0]` = 8, producto `0x0008`; si no,
 `-ENODEV`. Guarda `GRADE` y `DEVICE_REVISION`. No escribe nada y no
-resetea. `init(dev, bus)` es lo mismo con la dirección 0.
+resetea. `address` mayor que 3 da `-EINVAL` sin tocar el bus.
 
 - **No hace falta ninguna escritura para leer**: `SDO` está habilitado desde
   el reset (p42).
@@ -320,12 +318,16 @@ tocarlos; `set_dac_volts` lee el rango porque sin él no puede hacer la
 cuenta; los de dos bytes leen el orden de direcciones porque sin él no
 pueden armar la trama.
 
-### Criterios de la librería (para que el dueño los confirme)
+### Criterios de la librería
+
+Confirmados el 2026-11-30, después de compararlos con los drivers de
+Analog Devices (`REGISTROS.md`, sección 12).
 
 El datasheet no los define:
 
 1. Solo AD5710R; el AD5711R no se distingue y no se rechaza (sección 4).
-2. `init_address` fuera del contrato, por la dirección del chip (sección 1).
+2. La dirección del chip entra en `init`, como en el driver no-OS de Analog
+   Devices; el contrato se cambió para eso (sección 1).
 3. Antes de cada acceso de dos bytes se lee `INTERFACE_CONFIG_A`, en vez de
    guardar el orden en la instancia o de exigir el orden por defecto; una
    lectura que no parece válida da `-EIO` sin mandar la palabra (sección 3).
@@ -538,7 +540,7 @@ del que salieron en `prebuilt/armv7/VERSION`. El programa imprime el commit
 en su primera línea, y tiene que ser el mismo:
 
 ```
-ad5710r_check 0.1.0+<commit> (spi 0.3.0+<commit>)
+ad5710r_check 0.2.0+<commit> (spi 0.3.0+<commit>)
 ```
 
 Si los binarios no están, o el commit no coincide, parar y avisar: no
@@ -570,7 +572,7 @@ es un nodo real). Después lee la configuración del nodo en el kernel
 modo 0 con MSB primero y sin `CS_HIGH`, `3WIRE`, `LOOP` ni `NO_CS`**, manda
 únicamente tramas de lectura, todas a la dirección de `-a`:
 
-- `ad5710r_init_address`, con el control y el tap mirando: seis lecturas de
+- `ad5710r_init` con la dirección de `-a`, con el control y el tap mirando: seis lecturas de
   un byte (`0x03`–`0x06`, `0x0C`, `0x0D`), nada más;
 - `read_status` enseguida: las banderas de referencia para el final;
 - `read_reg` de cada uno de los 45 registros legibles, dos veces: una trama
@@ -597,7 +599,7 @@ tail -n 30 ad_1.txt
 ```
 
 **Si está bien.** La primera línea es
-`ad5710r_check 0.1.0+<commit> (spi 0.3.0+<commit>)` y la segunda termina en
+`ad5710r_check 0.2.0+<commit> (spi 0.3.0+<commit>)` y la segunda termina en
 `level read_only (read frames only)`, o en
 `level read_only (read frames only), vref 2.5000 V` con `-V 2.5`. Después:
 
@@ -614,7 +616,7 @@ Node /dev/spidevB.C
   settings of the node, read from the kernel
     SPI mode 0 (CPOL 0, CPHA 0), mode flags 0x00
     ...
-  ad5710r_init_address(0), with the guard and the tap
+  ad5710r_init(address 0), with the guard and the tap
     tx 80 03 00, rx 00 00 08, 0
     tx 80 04 00, rx 00 00 08, 0
     tx 80 05 00, rx 00 00 00, 0

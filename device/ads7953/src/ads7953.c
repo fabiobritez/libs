@@ -23,9 +23,9 @@ static int ready(const struct ads7953 *dev)
 	return dev && dev->magic == ADS7953_MAGIC && dev->bus;
 }
 
-int ads7953_init(struct ads7953 *dev, struct spi *bus)
+int ads7953_init(struct ads7953 *dev, struct spi *bus, unsigned addr)
 {
-	if (!dev || !bus)
+	if (!dev || !bus || addr != 0)
 		return -EINVAL;
 	dev->bus = bus;
 	dev->magic = ADS7953_MAGIC;

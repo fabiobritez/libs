@@ -58,7 +58,7 @@ extern "C" {
 #endif
 
 #define AD5710R_VERSION_MAJOR 0
-#define AD5710R_VERSION_MINOR 1
+#define AD5710R_VERSION_MINOR 2
 #define AD5710R_VERSION_PATCH 0
 
 /* Channels OUT0 to OUT7. */
@@ -162,8 +162,8 @@ struct ad5710r_reg {
 const char *ad5710r_version(void);
 
 /*
- * init: the chip at device address 0. init_address: at address 0 to 3, the
- * levels of pins A1:A0 (a chip ignores frames for another address).
+ * init: the chip at device address 0 to 3, the levels of pins A1:A0 (a
+ * chip ignores frames for another address); it goes in every frame.
  * Reads only, one byte per frame: CHIP_TYPE, PRODUCT_ID_L, PRODUCT_ID_H,
  * CHIP_GRADE, VENDOR_L, VENDOR_H. The vendor must be 0x0456, CHIP_TYPE[3:0]
  * 0x8 and the product 0x0008, as the datasheet gives them; the grade and
@@ -178,9 +178,7 @@ const char *ad5710r_version(void);
  *   -ENODEV  identity other than the AD5710R's
  *   else     the error of spi, unchanged
  */
-int ad5710r_init(struct ad5710r *dev, struct spi *bus);
-int ad5710r_init_address(struct ad5710r *dev, struct spi *bus,
-			 unsigned address);
+int ad5710r_init(struct ad5710r *dev, struct spi *bus, unsigned address);
 
 /*
  * Register map: 47 registers, one descriptor each; the unlisted addresses

@@ -673,12 +673,12 @@ static void init_part(void)
 	char s[32];
 	int frames_ok = 1;
 
-	printf("  ad5710r_init_address(%u), with the guard and the tap\n",
+	printf("  ad5710r_init(address %u), with the guard and the tap\n",
 	       opt.address);
 	memset(&dev, 0, sizeof(dev));
 	guard_set(G_READ);
 	log_on();
-	init_r = ad5710r_init_address(&dev, bus, opt.address);
+	init_r = ad5710r_init(&dev, bus, opt.address);
 	log_off();
 	log_dump("    ");
 	init_frames = tlog.count;

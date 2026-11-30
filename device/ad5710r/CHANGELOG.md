@@ -4,6 +4,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.2.0] - sin publicar
+
+### Cambiado
+
+- `ad5710r_init(dev, bus, address)` recibe la dirección del chip (0 a 3,
+  pines `A1:A0`; mayor que 3 da `-EINVAL` sin tocar el bus), que es la forma
+  nueva del contrato para `bus spi`, igual que la de I²C. Desaparece
+  `ad5710r_init_address`. Se tomó el criterio del driver no-OS de Analog
+  Devices: la dirección es un dato fijo de la instancia y va en cada trama.
+- `REGISTROS.md`: sección 12, comparación con los drivers de Analog Devices
+  (no-OS y Linux), y las mediciones M9 (lectura de `SW_LDAC_TRIG_A`) y M10
+  (la entrada 3 + 3·n del multiplexor da `PVDD`).
+
 ## [0.1.0] - sin publicar
 
 ### Agregado

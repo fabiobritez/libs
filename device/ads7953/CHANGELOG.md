@@ -4,6 +4,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y
 las versiones, [SemVer](https://semver.org/lang/es/). Hasta la `1.0.0` la API
 puede cambiar.
 
+## [0.2.0] - sin publicar
+
+### Cambiado
+
+- `ads7953_init(dev, bus, addr)`: la forma nueva del contrato para
+  `bus spi`, igual que la de I²C. El chip no se direcciona: `addr` tiene que
+  ser 0, y otro valor da `-EINVAL` sin tocar el bus. Solo cambia la firma.
+
 ## [0.1.0] - sin publicar
 
 ### Agregado

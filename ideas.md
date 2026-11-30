@@ -79,7 +79,7 @@ API:
   - los punteros a `tx` y `rx` valen solo durante la llamada: el que quiera guardarlos, los copia;
   - hay un solo tap por bus, y pasar `NULL` lo saca.
 - `spi` tiene un tap con las mismas reglas, llamado después de cada transferencia. No tiene corte: en SPI el chip no contesta ACK ni hace esperar, así que no hay timeouts que contar. `mmio` no tiene tap ni corte hasta que la herramienta de bring-up lo pida.
-- `uart` es un flujo de bytes sobre una tty (`termios`), sin protocolo: abre en modo crudo, 8N1, sin control de flujo, a una velocidad estándar, y la relee (`-EOPNOTSUPP` si el driver no la guardó). Escribir entrega todo al kernel; `uart_drain` espera aparte. Leer tiene un tiempo total, y vencerlo no es error: devuelve los bytes que llegaron. Tiene tap; no tiene corte. Criterios de la primera versión, a confirmar (`DUDAS.md`, 7i).
+- `uart` es un flujo de bytes sobre una tty (`termios`), sin protocolo: abre en modo crudo, 8N1, sin control de flujo, a una velocidad estándar, y la relee (`-EOPNOTSUPP` si el driver no la guardó). Escribir entrega todo al kernel; `uart_drain` espera aparte. Leer tiene un tiempo total, y vencerlo no es error: devuelve los bytes que llegaron. Tiene tap; no tiene corte.
 
 `pmbus`:
 
@@ -96,12 +96,12 @@ Dispositivos:
 
   | Nivel | Funciones | Chips |
   |---|---|---|
-  | Siempre | `init` | todos |
+  | Siempre | `init(dev, bus, addr)` | todos |
   | Mapa de registros | `reg_count`, `reg_at`, `reg_find`, `read_reg`, `write_reg`, `update_reg` | todos menos ADS7953 y M24C64 |
   | Valores físicos | `decode`, `encode`, `read_value`, `write_value` | LTC297x, MAX31730, TPS6287, EMC2305 |
   | Bloques | `read_block` | solo PMBus |
 
-  El descriptor de registro tiene nombre, unidad, código, tamaño, máscara de páginas y flags. Un chip sin páginas recibe igual el parámetro `page`, que vale 0.
+  `init` recibe el bus y la dirección del chip, en I2C y en SPI (la dirección es un dato fijo de la instancia); un chip SPI que no se direcciona la recibe igual, en 0. El descriptor de registro tiene nombre, unidad, código, tamaño, máscara de páginas y flags. Un chip sin páginas recibe igual el parámetro `page`, que vale 0.
 - El contrato se controla compilando: un archivo común (`test/contract.c`) se compila una vez por chip en el PC y falla si una firma se desvió.
 - El contrato se revisa con cada chip nuevo, hasta que el firmware adopte las librerías. Se da por cerrado cuando un chip que no sea PMBus entra sin cambiarlo.
 - Capa funcional: funciones con nombre, propias de cada chip, pensadas en términos de lo que el chip hace y no de sus registros (leer la tensión de un canal, telemetría de un canal con una sola PAGE, historia de picos, fijar una frecuencia). Una función puede traducir un solo registro o agrupar varias transacciones. Reglas:

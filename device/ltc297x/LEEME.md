@@ -75,10 +75,16 @@ Reglas del contrato:
 - **La instancia la declara la aplicación** (Go la reserva con `C.calloc`).
   El contrato exige un `unsigned magic`, que pone `init`; con `bus pmbus` o
   `bus i2c`, además `struct i2c *bus` y `unsigned addr`; con `bus spi`,
-  `struct spi *bus`, sin dirección, e `init(dev, bus)`. El resto es de cada
+  `struct spi *bus` (el chip select es el nodo). El resto es de cada
   chip, en cualquier orden (este agrega `model`, `channels` y `special_id`).
   Sin el `magic`, toda función da `-EINVAL`. Los campos son de solo lectura
   para la aplicación.
+- **`init` recibe el bus y la dirección del chip en los dos buses**:
+  `<p>_init(dev, bus, addr)`, con `struct i2c *bus` o `struct spi *bus`. La
+  dirección es un dato fijo de la instancia (en SPI, la de los pines de un
+  chip que comparte chip select con otros, como el AD5710R). Un chip SPI que
+  no se direcciona la recibe igual, en `0`, como un chip sin páginas recibe
+  `page` = 0; otro valor da `-EINVAL` sin tocar el bus.
 - **El descriptor tiene exactamente seis campos**: `name`, `unit`, `code`,
   `size`, `pages`, `flags`. Nunca lo arma el que llama: sale de `reg_at` o
   `reg_find` (que muestran solo el modelo detectado), y las funciones
@@ -125,8 +131,8 @@ Reglas del contrato:
 `_REG_FMT_MASK`, los códigos `0x40` a `0xF0` quedan libres para formatos
 propios de cada chip. Un registro con `CONTEXT` lleva el formato con que lo
 convierte `read_value` (acá `FMT_SCALED`). El contrato se revisa con cada
-chip nuevo; un chip SPI ya entró (`ads7953`, con `init(dev, bus)` y sin niveles); queda
-por definir la forma de un chip MMIO.
+chip nuevo; ya entraron chips SPI (`ads7953`, sin niveles, y `ad5710r`), con
+`init(dev, bus, addr)`; queda por definir la forma de un chip MMIO.
 
 Lo que la parte que corre de `test/contract.c` prueba de verdad: punteros
 nulos. Las funciones que reciben un descriptor lo reciben `NULL`, así que

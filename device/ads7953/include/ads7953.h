@@ -36,7 +36,7 @@ extern "C" {
 #endif
 
 #define ADS7953_VERSION_MAJOR 0
-#define ADS7953_VERSION_MINOR 1
+#define ADS7953_VERSION_MINOR 2
 #define ADS7953_VERSION_PATCH 0
 
 /* Channels 0 to 15. */
@@ -65,9 +65,11 @@ const char *ads7953_version(void);
 /*
  * Keeps the handle and sets the magic. Sends no frame and never gives
  * -ENODEV: the chip cannot be identified (a stuck data line gives valid
- * answers). dev changes only on success. Errors: -EINVAL, NULL dev or bus.
+ * answers). The chip has no device address: addr must be 0, as the
+ * contract asks of a chip that is not addressed. dev changes only on
+ * success. Errors: -EINVAL, NULL dev or bus, addr other than 0.
  */
-int ads7953_init(struct ads7953 *dev, struct spi *bus);
+int ads7953_init(struct ads7953 *dev, struct spi *bus, unsigned addr);
 
 /*
  * read_code: the 12-bit code of one channel, in manual mode. Three frames

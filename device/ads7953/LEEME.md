@@ -3,7 +3,7 @@
 Driver del ADC ADS7953 (16 canales, 12 bits, SPI), sobre `spi`. Es el primer
 chip SPI del proyecto.
 
-- Versión: `0.1.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
+- Versión: `0.2.0` (en desarrollo: la API puede cambiar hasta la `1.0.0`).
 - Dependencias (`DEPENDS`): `bus/spi`. Orden de link:
   `libads7953.a libspi.a -lpthread`, los `.a` por ruta.
 - Fuente de cada trama, bit, latencia y efecto:
@@ -24,12 +24,14 @@ sin ningún nivel (`REGISTROS.md`, sección 9):
 
 - **No hay capa de registros**: el chip no tiene registros que se lean. Toda
   trama manda una palabra de comando y devuelve una conversión.
-- **`init(dev, bus)`**, con `struct spi *bus` y **sin dirección**: en SPI el
-  chip lo elige el nodo (`/dev/spidevB.C` es un chip select). La instancia
-  tiene solo `magic` y `bus`.
+- **`init(dev, bus, addr)`**, la forma del contrato en los dos buses, con
+  `struct spi *bus`. El chip no se direcciona (el chip lo elige el nodo:
+  `/dev/spidevB.C` es un chip select), así que `addr` tiene que ser 0;
+  otro valor da `-EINVAL` sin tocar el bus, como un `page` distinto de 0 en
+  un chip sin páginas. La instancia tiene solo `magic` y `bus`.
 - `test/contract.c` comprueba, con `bus spi`, la firma de `version` y de
-  `init(dev, bus)`, los campos `magic` y `struct spi *bus`, y que `init` con
-  `NULL` o con una instancia en cero y bus `NULL` dé `-EINVAL`.
+  `init(dev, bus, addr)`, los campos `magic` y `struct spi *bus`, y que
+  `init` con `NULL` o con una instancia en cero y bus `NULL` dé `-EINVAL`.
 
 ## 2. API
 
@@ -45,7 +47,7 @@ struct ads7953 {
 #define ADS7953_CODE_MAX 0x0fffu
 
 const char *ads7953_version(void);
-int ads7953_init(struct ads7953 *dev, struct spi *bus);    /* ninguna trama */
+int ads7953_init(struct ads7953 *dev, struct spi *bus, unsigned addr); /* addr 0; ninguna trama */
 
 int ads7953_read_code(struct ads7953 *dev, unsigned channel, uint16_t *code);
 int ads7953_code_to_volts(uint16_t code, float vref, unsigned range,
@@ -62,7 +64,7 @@ uint16_t code;
 float v;
 int r;
 
-r = ads7953_init(&adc, bus);              /* bus: spi_open(node, &bus) */
+r = ads7953_init(&adc, bus, 0);           /* bus: spi_open(node, &bus) */
 if (!r)
 	r = ads7953_read_code(&adc, 4, &code);         /* 3 tramas */
 if (!r)
@@ -115,7 +117,8 @@ La librería manda solo dos tramas (`REGISTROS.md`, 4.1 y 4.4):
 
 ## 4. `init`
 
-Valida los argumentos, guarda el handle y pone el `magic`. **No emite
+Valida los argumentos (`addr` tiene que ser 0), guarda el handle y pone el
+`magic`. **No emite
 ninguna trama y nunca da `-ENODEV`**: el chip no tiene identidad, y ninguna
 trama que no cambie nada distingue un chip de una línea de datos pegada (un
 MISO pegado a 0 da canal 0, código 0, que es una respuesta válida;
@@ -196,7 +199,8 @@ si una llamada se cuelga en el bus falso.
   y los argumentos inválidos con la salida sin cambio.
 - Todas las funciones con una instancia en cero, con otro `magic`, sin bus y
   `NULL`: `-EINVAL`. Canales fuera de rango y punteros nulos, con la salida
-  sin cambio; `init` con `NULL`, sin tocar la instancia.
+  sin cambio; `init` con `NULL` o con `addr` distinto de 0, sin tocar la
+  instancia.
 
 Lo que pasa en el bus (qué tramas salen, el control del canal, un error de
 `spi`, varios hilos) lo prueba el programa de placa.
@@ -288,7 +292,7 @@ Los de `prebuilt/armv7/`, que sube quien orquesta las pruebas (junto con la
 fila de esta pieza en `docs/LAB.md`): `ads7953_check` (dinámico) y
 `ads7953_check_static`, con sus sumas en `prebuilt/armv7/MD5SUMS` y el commit
 del que salieron en `prebuilt/armv7/VERSION`. El programa imprime el commit
-en su primera línea (`ads7953_check 0.1.0+<commit> (spi 0.2.0+<commit>)`), y
+en su primera línea (`ads7953_check 0.2.0+<commit> (spi 0.3.0+<commit>)`), y
 tiene que ser el mismo. Si los binarios no están, o el commit no coincide,
 parar y avisar: no compilarlos en el lab ni usar binarios de otro lado.
 
@@ -324,7 +328,7 @@ tail -n 8 adc_1.txt
 ```
 
 **Si está bien.** La primera línea es
-`ads7953_check 0.1.0+<hash> (spi 0.2.0+<hash>)` y la segunda
+`ads7953_check 0.2.0+<hash> (spi 0.3.0+<hash>)` y la segunda
 `options: node NODO, level none (no frame at all)`. Después:
 
 ```
@@ -337,7 +341,7 @@ Node /dev/spidev2.0
     bits per word of the node: 8 (each frame asks for 16)
     max speed: 20000000 Hz (the FPGA block keeps its own)
   settings of the node read                                      ok
-  ads7953_init, with the guard
+  ads7953_init(address 0), with the guard
     init gives 0
   init: 0                                                        ok
   init: not one frame                                            ok

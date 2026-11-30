@@ -19,11 +19,11 @@ Estado al 2026-11-30.
 | `bus/uart` 0.1.0 | listo; flujo de bytes sobre una tty (`altera_uart`, `/dev/ttyALn`). Las pruebas de PC usan un pseudoterminal del kernel | hecha y aplicada (contrastada con el fuente del driver de Linux 4.1) | **pendiente**: `uart_check` sin opciones (con acuerdo); después `-t` y `-l` (con acuerdo). Guía en `bus/uart/LEEME.md` |
 | `device/sx1509b` 0.1.0 | listo; `set_lines` sin probar en hardware | hecha y aplicada | **pendiente**: guía en `device/sx1509b/LEEME.md`, sección 7 |
 | `device/ad5593r` 0.2.1 | listo; rehecha como librería de un chip según el datasheet. `set_function` y `set_lines` sin probar en hardware. La 0.2.1 escribe el bit de drenador abierto antes de hacer salida al pin: el paso `-g` midió que el chip lo guarda (`bit_kept=yes`) | hecha y aplicada; el cambio de orden, una | **pendiente**: guía en `device/ad5593r/LEEME.md`, sección 8 |
-| `device/ads7953` 0.1.0 | listo | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
+| `device/ads7953` 0.2.0 | listo (0.2.0: solo cambia la firma de `init`, que recibe `addr` = 0) | hecha y aplicada | **pendiente**: guía en `device/ads7953/LEEME.md`, sección 7 |
 | `device/emc2305` 0.1.1 | listo; `set_target_rpm` sin probar en hardware. La 0.1.1 informa 0 RPM en toda lectura con el byte alto en `0xFF` | hecha y aplicada; la corrección, una | el paso de solo lectura corrió con la 0.1.0 (ver abajo); **pendiente** repetirlo con la 0.1.1 y medir un ventilador girando |
 | `device/si5351` 0.1.0 | listo, para Si5351A/B/C en 10-MSOP y 20-QFN (nota AN619). Los `set_` y `reset_pll` sin probar en hardware: ningún paso de placa cambia un reloj | dos revisores, aplicada | **pendiente**: guía en `device/si5351/LEEME.md`, sección 7 |
 | `device/m24c64` 0.1.0 | listo; EEPROM, sin capa de registros (es memoria). `write_id` sin probar en hardware: ningún paso escribe la página de identificación | hecha y aplicada | **pendiente**: guía en `device/m24c64/LEEME.md`, sección 8 |
-| `device/ad5710r` 0.1.0 | listo, para el AD5710R (el AD5711R no se distingue por registros). Todos los `set_`, `load_dac`, `reset` y las escrituras de dos bytes sin probar en hardware: ningún paso de placa cambia una salida. `init_address` fuera del contrato (dirección del chip) | dos revisores, aplicada | **pendiente**: guía en `device/ad5710r/LEEME.md`, sección 7 |
+| `device/ad5710r` 0.2.0 | listo, para el AD5710R (el AD5711R no se distingue por registros). Todos los `set_`, `load_dac`, `reset` y las escrituras de dos bytes sin probar en hardware: ningún paso de placa cambia una salida | dos revisores, aplicada | **pendiente**: guía en `device/ad5710r/LEEME.md`, sección 7 |
 
 ## Resultado en la placa (2026-11-29)
 

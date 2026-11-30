@@ -715,11 +715,12 @@ static void test_arguments(void)
 
 	/* init: invalid arguments never reach the bus. */
 	copy = d;
-	ok = ad5710r_init(NULL, T_FAKE_BUS) == -EINVAL &&
-	     ad5710r_init(&d, NULL) == -EINVAL &&
-	     ad5710r_init_address(&d, T_FAKE_BUS, 4) == -EINVAL &&
-	     ad5710r_init_address(NULL, T_FAKE_BUS, 0) == -EINVAL &&
-	     ad5710r_init_address(&d, NULL, 3) == -EINVAL;
+	ok = ad5710r_init(NULL, T_FAKE_BUS, 0) == -EINVAL &&
+	     ad5710r_init(&d, NULL, 0) == -EINVAL &&
+	     ad5710r_init(&d, T_FAKE_BUS, 4) == -EINVAL &&
+	     ad5710r_init(&d, T_FAKE_BUS, 0xffffffffu) == -EINVAL &&
+	     ad5710r_init(NULL, T_FAKE_BUS, 3) == -EINVAL &&
+	     ad5710r_init(&d, NULL, 3) == -EINVAL;
 	check("init: NULL or address above 3: -EINVAL", ok);
 	check("... instance unchanged", memcmp(&copy, &d, sizeof(d)) == 0);
 }

@@ -18,7 +18,7 @@ int adc_init(struct spi *bus, struct ads7953 *dev)
 	int r = spi_set_mode(bus, 0);
 
 	if (!r)
-		r = ads7953_init(dev, bus);
+		r = ads7953_init(dev, bus, 0);
 	if (r)
 		fprintf(stderr, "ADS7953 on %s: %d\n", ADC_SPI_PATH, r);
 	return r;

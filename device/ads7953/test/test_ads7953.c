@@ -314,12 +314,14 @@ static void test_arguments(void)
 	check("... code unchanged", code == T_SENT16);
 
 	copy = d;
-	ok = ads7953_init(NULL, T_FAKE_BUS) == -EINVAL &&
-	     ads7953_init(&d, NULL) == -EINVAL;
-	check("init: NULL dev or bus: -EINVAL", ok);
+	ok = ads7953_init(NULL, T_FAKE_BUS, 0) == -EINVAL &&
+	     ads7953_init(&d, NULL, 0) == -EINVAL &&
+	     ads7953_init(&d, T_FAKE_BUS, 1) == -EINVAL &&
+	     ads7953_init(&d, T_FAKE_BUS, 0xffffffffu) == -EINVAL;
+	check("init: NULL dev or bus, addr other than 0: -EINVAL", ok);
 	check("... instance unchanged", memcmp(&copy, &d, sizeof(d)) == 0);
 	memset(&d, 0, sizeof(d));
-	ok = ads7953_init(&d, T_FAKE_BUS) == 0 && d.bus == T_FAKE_BUS &&
+	ok = ads7953_init(&d, T_FAKE_BUS, 0) == 0 && d.bus == T_FAKE_BUS &&
 	     d.magic == ADS7953_MAGIC;
 	check("init: keeps the bus and sets the magic", ok);
 }

@@ -909,8 +909,8 @@ en la librería: si el nodo lo necesita, la aplicación lo llama una vez
 
 ## 9. Cómo encaja en el contrato de dispositivos
 
-**Decisión del proyecto**: `init(dev, bus)` con `struct spi *bus`, sin
-dirección; `CONTRACT` con solo `bus spi`, sin niveles; `init` no emite
+**Decisión del proyecto**: `init(dev, bus, addr)` con `struct spi *bus` y
+`addr` obligatoriamente 0 (el chip no se direcciona); `CONTRACT` con solo `bus spi`, sin niveles; `init` no emite
 tramas y nunca da `-ENODEV` (sección 8); rango y V_REF los pasa la
 aplicación a la conversión, sin guardarlos en la instancia. Lo que sigue son
 las razones.
@@ -920,10 +920,10 @@ las razones.
 | Elemento del contrato | ¿Aplica? | En el ADS7953 |
 |---|---|---|
 | `ads7953_version()` | Sí | Igual que en todos |
-| `ads7953_init(...)` | Sí, con otra firma | Ver abajo |
+| `ads7953_init(...)` | Sí | Con `struct spi *bus`; ver abajo |
 | Instancia declarada por la aplicación, con `unsigned magic` | Sí | `magic` lo pone `init`; sin él, toda función da `-EINVAL` |
 | Campo de bus | Sí, de otro tipo | `struct spi *bus` |
-| Campo `unsigned addr` | **No** | En SPI el chip lo elige el nodo (`/dev/spidevB.C` es un chip select); no hay dirección |
+| Campo `unsigned addr` | **No** | En SPI el chip lo elige el nodo (`/dev/spidevB.C` es un chip select); no hay dirección. El contrato no pide ese campo con `bus spi` |
 | `0` o `-errno`, salidas sin cambio en error, error del transporte sin cambios | Sí | Igual |
 | Nivel `registers` | **No** | No hay registros que se lean (`ideas.md` §3 ya lo prevé) |
 | Nivel `values` | **No** | `decode` necesitaría V_REF y rango, que no están en ningún registro; la conversión es una función pura de la capa funcional |
@@ -933,7 +933,7 @@ las razones.
 Firma:
 
 ```c
-int ads7953_init(struct ads7953 *dev, struct spi *bus);
+int ads7953_init(struct ads7953 *dev, struct spi *bus, unsigned addr);
 ```
 
 Archivo `CONTRACT`:
@@ -942,19 +942,18 @@ Archivo `CONTRACT`:
 bus spi
 ```
 
-sin ningún nivel. `test/contract.c` tendría que aceptar `bus spi`: comprobar
-`version`, `init(dev, bus)` con instancia en cero y con `NULL` (`-EINVAL`, sin
-tocar el bus), y los campos `magic` y `bus`. Es lo que
-`device/ltc297x/LEEME.md` §1 ya anticipa: «lo que se sabe que va a necesitar
-revisión es la firma de `init` de un chip SPI o MMIO».
+sin ningún nivel. Con `bus spi`, `test/contract.c` comprueba `version`,
+`init(dev, bus, addr)` con instancia en cero y con `NULL` (`-EINVAL`, sin
+tocar el bus), y los campos `magic` y `bus`.
 
-### Por qué no `init(dev, bus, addr)` con `addr` = 0
+### Por qué `init(dev, bus, addr)` con `addr` = 0
 
-Conservar el parámetro uniformaría la lista de argumentos, pero el tipo del
-bus ya cambia (`struct spi *` en vez de `struct i2c *`), así que una tabla de
-funciones común a todos los chips no sale igual. Un `addr` que siempre vale 0
-es un parámetro que miente. Si una herramienta necesita «a qué está
-conectado», lo saca del nodo que abrió.
+La versión 0.1.0 tenía `init(dev, bus)`, sin dirección. El contrato cambió
+cuando apareció un chip SPI direccionable (el AD5710R, hasta cuatro en un
+mismo chip select): con el criterio del driver no-OS de Analog Devices, la
+dirección es un dato de la instancia y entra en `init`, en SPI igual que en
+I²C. Un chip SPI que no se direcciona recibe igual el parámetro, en 0, como
+un chip sin páginas recibe `page` = 0; otro valor da `-EINVAL`.
 
 ### Por qué no un nivel `registers` de solo escritura
 
@@ -1132,7 +1131,7 @@ no se reutilizan.
   (sección 8).
 - **`device/ltc297x/LEEME.md` §1**: el contrato pide `struct i2c *bus` y
   `unsigned addr` «con `bus pmbus` o `bus i2c`»; para `bus spi` queda
-  `struct spi *bus` sin `addr` (sección 9).
+  `struct spi *bus` sin campo `addr`, e `init` recibe `addr` = 0 (sección 9).
 
 ### 11.3 Qué conviene medir en hardware
 

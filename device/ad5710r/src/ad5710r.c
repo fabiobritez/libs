@@ -239,8 +239,7 @@ static int modify_byte(const struct ad5710r *dev, unsigned code,
 
 /* --- init ---------------------------------------------------------------- */
 
-int ad5710r_init_address(struct ad5710r *dev, struct spi *bus,
-			 unsigned address)
+int ad5710r_init(struct ad5710r *dev, struct spi *bus, unsigned address)
 {
 	static const unsigned codes[6] = {
 		AD5710R_R_CHIP_TYPE, AD5710R_R_PRODUCT_L, AD5710R_R_PRODUCT_H,
@@ -276,11 +275,6 @@ int ad5710r_init_address(struct ad5710r *dev, struct spi *bus,
 	dev->revision = v[3] & 0x0fu;
 	dev->magic = AD5710R_MAGIC;
 	return 0;
-}
-
-int ad5710r_init(struct ad5710r *dev, struct spi *bus)
-{
-	return ad5710r_init_address(dev, bus, 0);
 }
 
 /* --- register map -------------------------------------------------------- */

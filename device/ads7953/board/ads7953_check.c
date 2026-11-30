@@ -495,10 +495,10 @@ static void init_part(void)
 {
 	char s[32];
 
-	printf("  ads7953_init, with the guard\n");
+	printf("  ads7953_init(address 0), with the guard\n");
 	memset(&dev, 0, sizeof(dev));
 	log_on();
-	init_r = ads7953_init(&dev, bus);
+	init_r = ads7953_init(&dev, bus, 0);
 	log_off();
 	init_frames = tlog.count;
 	printf("    init gives %s\n", rstr(init_r, s, sizeof(s)));

@@ -19,7 +19,7 @@ int dac_init(struct spi *bus, struct ad5710r *dev)
 	int r = spi_set_mode(bus, 0);
 
 	if (!r)
-		r = ad5710r_init_address(dev, bus, DAC_ADDRESS);
+		r = ad5710r_init(dev, bus, DAC_ADDRESS);
 	/* -ENODEV: not the AD5710R's identity, or no chip at that address. */
 	if (r)
 		fprintf(stderr, "AD5710R on %s, address %u: %d\n", DAC_SPI_PATH,

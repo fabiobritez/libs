@@ -12,8 +12,8 @@ escribe y se revisa el driver.
   del PDF, que coincide con el número impreso al pie: "Rev. C | NN of 60").
   Las tablas 13, 14, 17 y 18 se compararon con el PDF
   (`pdftotext -layout`); coinciden con la conversión.
-- **No se usó otra fuente**: ni el driver de Linux ni código de Analog
-  Devices.
+- **Los datos del chip salen solo del datasheet.** Los drivers de Analog
+  Devices se consultaron después, para comparar criterios: sección 12.
 - Lo que no está en el datasheet se marca **«no especificado»**. Lo que es
   razonamiento propio va marcado *deducción*, y una decisión de la
   librería, **criterio de la librería** (para que el dueño la confirme).
@@ -664,7 +664,7 @@ y por software habilitados en los ocho canales, `MULTI_*_SEL` en `0xFF`
 
 | Función | Tramas |
 |---|---|
-| `init`, `init_address` | `R(0x03)`, `R(0x04)`, `R(0x05)`, `R(0x06)`, `R(0x0C)`, `R(0x0D)` |
+| `init` | `R(0x03)`, `R(0x04)`, `R(0x05)`, `R(0x06)`, `R(0x0C)`, `R(0x0D)` |
 | `read_reg`, `write_reg` de 1 byte | `R(rr)` o `W(rr)` |
 | `read_reg`, `write_reg` de 2 bytes | `R(0x00)`, después `R2(rr)` o `W2(rr)` en el orden leído |
 | `update_reg` | Igual que `read_reg` y después la escritura, todo con el handle tomado |
@@ -813,3 +813,51 @@ Todo con lecturas, salvo donde se dice. Con el firmware detenido.
 - **M8.** (Fuera de esta guía: cambia salidas) que la salida de un canal
   coincide con las ecuaciones 2 y 3, el fondo de escala del IDAC (D4) y la
   temperatura del monitor (D6), con una carga conocida y un instrumento.
+- **M9.** Qué devuelve una lectura de `SW_LDAC_TRIG_A` (P3), con una trama
+  armada a mano: la librería no lo lee. Sirve para saber qué hace el
+  leer-modificar-escribir de los drivers de Analog Devices (sección 12).
+- **M10.** (Con acuerdo: cambia `MUX_OUT`) que la entrada 3 + 3·n del
+  multiplexor da `PVDD` (tabla 10), y no una corriente (sección 12).
+
+---
+
+## 12. Comparación con los drivers de Analog Devices
+
+Se consultaron como referencia, sin copiar código, el driver no-OS de Analog
+Devices (`analogdevicesinc/no-OS`, `drivers/dac/ad5710r`, licencia
+BSD-3-Clause) y el de Linux de ADI (`drivers/iio/dac/ad3530r.c`, que cubre
+el AD5710R y el AD5711R). Lo que sigue son afirmaciones sobre ese código, no
+sobre el chip.
+
+- **Identidad (D3, M1).** no-OS exige `PRODUCT_ID` = `0x0008` para el
+  AD5710R (un commit de noviembre de 2025 lo cambió desde `0x00`). El de
+  Linux no lee la identidad: elige AD5710R o AD5711R por el `compatible` del
+  device tree. Ninguno distingue los dos modelos leyendo el chip. Si algún
+  día esta librería soporta el AD5711R, se elige por parámetro.
+- **Fondo de escala del IDAC (D4).** El de Linux usa 50 mA, como esta
+  librería.
+- **Dirección del chip.** no-OS la recibe al inicializar (`dev_addr`) y la
+  pone en cada trama, en los mismos bits que esta librería; de ahí viene que
+  `init` reciba la dirección. El de Linux no soporta direcciones distintas
+  de 0.
+- **Orden de bytes de los registros de 2 bytes.** Coincide. no-OS guarda una
+  copia de `ADDR_ASCENSION` en vez de leer `INTERFACE_CONFIG_A`; esta
+  librería lo lee y lo valida a propósito, porque un reset por software
+  conserva ese registro (sección 7).
+- **`MUX_OUT_GROUP_SELECT` (D13, P4).** no-OS no lo define ni lo escribe.
+  Esta librería lo escribe con la dirección del chip antes de
+  `MUX_OUT_SELECT`, que es correcto con las dos lecturas del datasheet.
+- **LDAC por software (P3).** Los dos drivers de ADI hacen
+  leer-modificar-escribir sobre `SW_LDAC_TRIG_A/B`, que el datasheet da como
+  de solo escritura. Esta librería escribe sin leer (M9).
+- **Apagado de un canal.** no-OS escribe `11` y el de Linux `01`; el
+  datasheet los da como equivalentes. Esta librería escribe `01`.
+- **CRC.** no-OS usa polinomio `0x07` y semilla `0xA5`, y al escribir espera
+  que el chip devuelva el CRC del dato escrito; la tabla 14 del datasheet
+  dice que ese CRC se calcula con dato `0x00`. Si se agrega CRC, medirlo
+  antes.
+- **`init`.** Los dos drivers de ADI resetean y configuran el chip al
+  inicializar. El `init` de esta librería solo lee, a propósito.
+- **Nombres del multiplexor.** El enum de no-OS llama "source/sink mode" a
+  las entradas que la tabla 10 del datasheet da como corriente por `RSENSE`
+  y `PVDD`. Esta librería sigue la tabla 10 (M10).

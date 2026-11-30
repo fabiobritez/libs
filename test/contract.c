@@ -17,11 +17,12 @@
  *
  * The levels come from the CONTRACT file of the device, one per line:
  * "bus pmbus|i2c|spi|mmio", "registers", "values", "block" (pmbus only).
- * init is always there.
+ * init is always there, with the same form on every bus: the bus handle
+ * and the chip address. A chip that is not addressed takes addr 0, as a
+ * chip without pages takes page 0.
  *
  *   level      functions
- *   always     <p>_version, <p>_init(dev, bus, addr); with bus spi,
- *              <p>_init(dev, bus)
+ *   always     <p>_version, <p>_init(dev, bus, addr)
  *   registers  <p>_reg_count, _reg_at, _reg_find, _read_reg, _write_reg,
  *              _update_reg
  *   values     <p>_decode, _encode, _read_value, _write_value
@@ -29,9 +30,10 @@
  *
  * The instance (struct <p>) has an unsigned magic, set by init; with bus
  * pmbus or i2c, also struct i2c *bus and unsigned addr; with bus spi,
- * struct spi *bus and no address (the node is the chip select). The rest
- * is the chip's, in any order. The descriptor (struct <p>_reg) has exactly
- * name, unit, code, size, pages, flags. A chip without pages takes page 0.
+ * struct spi *bus (the node is the chip select) and no required address
+ * field. The rest is the chip's, in any order. The descriptor (struct
+ * <p>_reg) has exactly name, unit, code, size, pages, flags. A chip without
+ * pages takes page 0.
  *
  * Formats: FMT_RAW 0x00, FMT_SCALED 0x30, and with PMBus FMT_L11 0x10 and
  * FMT_L16 0x20. The codes 0x40 to 0xF0 of FMT_MASK are free for each
@@ -66,11 +68,7 @@ CONTRACT_ASSERT(version_macros,
 
 /* External linkage: the link needs every function to be defined. */
 const char *(*const contract_version)(void) = FN(_version);
-#ifdef CONTRACT_SPI
-int (*const contract_init)(DEV *, BUS *) = FN(_init);
-#else
 int (*const contract_init)(DEV *, BUS *, unsigned) = FN(_init);
-#endif
 
 #ifdef CONTRACT_REGISTERS
 int (*const contract_reg_count)(const DEV *) = FN(_reg_count);
@@ -239,12 +237,8 @@ int main(void)
 	memset(&z, 0, sizeof(z));
 	expect("instance fields", instance_fields(&z));
 	expect("version", contract_version() != NULL);
-#ifdef CONTRACT_SPI
-	expect("init(NULL, NULL)", contract_init(NULL, NULL) == -EINVAL);
-	expect("init(zeroed, NULL)", contract_init(&z, NULL) == -EINVAL);
-#else
 	expect("init(NULL, NULL, 0)", contract_init(NULL, NULL, 0) == -EINVAL);
-#endif
+	expect("init(zeroed, NULL, 0)", contract_init(&z, NULL, 0) == -EINVAL);
 	refuses(&z, "zeroed instance");
 	refuses(NULL, "NULL instance");
 	return failed != 0;
