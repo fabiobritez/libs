@@ -1424,6 +1424,26 @@ Todas confirmadas en el PDF.
   "REF PAGE 52") en la tabla de la sección (p72-63). Es el conflicto más
   débil: no hay un argumento fuerte para ninguno de los dos. Se toma `0x07`
   del resumen, pero el driver no debería suponerlo: leerlo del chip.
+**Contraste de D72-1 a D72-7 con el LTC2975.** El LTC2975 es de la misma
+familia y su datasheet (Rev. D) no tiene ninguno de estos conflictos: sus dos
+tablas coinciden en los siete puntos. En todos, lo que dice el LTC2975 es lo
+mismo que la tabla resumen del LTC2972, o completa el dato que falta:
+
+| Conflicto | Resumen del LTC2972 | Sección del LTC2972 | LTC2975 (sección 4) | A favor de |
+|---|---|---|---|---|
+| D72-1 `ON_OFF_CONFIG`, defecto | `0x1E` | `0x12` | `0x1E` | Resumen |
+| D72-2 `IOUT_OC_WARN_LIMIT`, EEPROM | vacío | vacío | Y | Que sí se guarda |
+| D72-3 `READ_IIN`, `READ_PIN` y picos, paginado | N | Y | N | Resumen |
+| D72-4 `MFR_FIRST_FAULT`, código | `0xB5` | `0xB6` | No existe; `0xB6` es `MFR_INFO`, igual que en el LTC2972 | Resumen |
+| D72-5 `MFR_SPECIAL_LOT`, código | `0xC2` | `0xE8` | `0xC2`; `0xE8` es `MFR_IIN_CAL_GAIN` | Resumen |
+| D72-6 `MFR_DAC`, paginado | Y | N | Y | Resumen |
+| D72-7 `MFR_RETRY_COUNT`, defecto | `0x07` | `0x00` | `0x07` | Resumen |
+
+Es un indicio fuerte, no una prueba: los dos chips no son iguales en todo (el
+valor de fábrica de `MFR_CONFIG_ALL`, por ejemplo, es distinto). Alcanza para
+escribir el driver; los dos valores de fábrica el driver los lee del chip en
+vez de suponerlos, y D72-2 se confirma midiendo en un LTC2972.
+
 - **D72-8.** `MFR_COMMAND_PLUS`: "Allowed values are 0 through 3" para la
   página (p72-34), en un chip de 2 páginas.
 - **D72-9.** `MFR_CONFIG_LTC2972` b3 "Reserved. Always set to 1" (p72-39), pero
