@@ -11,7 +11,7 @@ Estado al 2026-11-29.
 | `bus/spi` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/mmio` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
 | `bus/pmbus` 0.1.0 | listo | hecha y aplicada | pasó (otra placa) |
-| `device/ltc297x` | tabla de registros lista, LTC2975 y LTC2972 (`device/ltc297x/REGISTROS.md`); driver pendiente | tabla revisada contra los dos PDF | |
+| `device/ltc297x` 0.1.0 | listo (LTC2975 y LTC2972; el LTC2972 no se probó nunca) | dos pasadas, aplicadas | **pendiente**: guía en `device/ltc297x/LEEME.md`, sección 7 |
 | `device/max31730` | pendiente | | |
 | `device/tps6287` | pendiente | | |
 | SX1509B, EMC2305, Si5351, AD5593R, ADS7953 | pendiente | | |

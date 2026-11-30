@@ -54,6 +54,7 @@ resultados.
 | Pieza | Guía | Estado |
 |---|---|---|
 | Transportes (`i2c`, `spi`, `mmio`, `pmbus`) | [`PRUEBA_EN_PLACA.md`](PRUEBA_EN_PLACA.md) | Corrida una vez; ver [`PENDIENTES.md`](../PENDIENTES.md) |
+| `device/ltc297x` (LTC2975, LTC2972) | [`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), sección 7 | Sin correr |
 
 Cada driver de dispositivo que se agregue suma una fila acá, con su guía en
 `device/<chip>/LEEME.md`, sección "Prueba en la placa".

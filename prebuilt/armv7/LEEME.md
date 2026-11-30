@@ -1,7 +1,7 @@
 # Binarios para la placa (armv7)
 
 Los programas de prueba ya compilados, para correr en la EVB sin tener que
-armar el entorno de build. Cómo usarlos: [`docs/PRUEBA_EN_PLACA.md`](../../docs/PRUEBA_EN_PLACA.md).
+armar el entorno de build. Cómo usarlos: [`docs/PRUEBA_EN_PLACA.md`](../../docs/PRUEBA_EN_PLACA.md) para los transportes, y la guía de cada driver (la lista está en [`docs/LAB.md`](../../docs/LAB.md)).
 
 Compilados con el GCC 4.8.3 Linaro 2014.04 de la imagen de `docker/` (glibc
 2.19, armv7-a, hard-float). El commit del que salieron está en `VERSION`
@@ -14,7 +14,8 @@ Compilados con el GCC 4.8.3 Linaro 2014.04 de la imagen de `docker/` (glibc
 | `spi_check`, `spi_check_static` | Prueba de `bus/spi` |
 | `mmio_check`, `mmio_check_static` | Prueba de `bus/mmio` |
 | `pmbus_check`, `pmbus_check_static` | Prueba de `bus/pmbus` (incluye `i2c`) |
-| `MD5SUMS`, `SHA256SUMS` | Sumas de los diez binarios. En la placa se usa `MD5SUMS` |
+| `ltc297x_check`, `ltc297x_check_static` | Prueba de `device/ltc297x` (guía en `device/ltc297x/LEEME.md`, sección 7) |
+| `MD5SUMS`, `SHA256SUMS` | Sumas de todos los binarios. En la placa se usa `MD5SUMS` |
 | `VERSION` | Commit del que se compilaron |
 
 Sin sufijo: linkeado dinámico (usa la glibc de la placa). `_static`: linkeado
@@ -31,7 +32,7 @@ el compilador). Desde la raíz del repositorio, con el árbol sin cambios (si
 no, la versión sale con `-dirty`):
 
 ```bash
-for l in bus/i2c bus/spi bus/mmio bus/pmbus; do docker/run.sh ./build.sh armv7 $l; done
+for l in bus/i2c bus/spi bus/mmio bus/pmbus device/ltc297x; do docker/run.sh ./build.sh armv7 $l; done
 docker/run.sh test/toolchain/build.sh
 
 cp out/armv7/bin/*_check out/armv7/bin/*_check_static \

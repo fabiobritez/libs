@@ -94,6 +94,33 @@ Reglas que salieron de la primera revisión y valen para los tres:
   es imposible y agregar es gratis. El tap y el corte están solo en `i2c`,
   que es donde la especificación los pide.
 
+## Forma de un driver de dispositivo
+
+Los dispositivos siguen un contrato común: una convención de nombres y
+firmas, no un tipo compartido. El detalle (firmas, flags con sus valores,
+qué comprueba el build) está en la sección 1 de
+[`device/ltc297x/LEEME.md`](../device/ltc297x/LEEME.md), y lo controla
+`test/contract.c`, que se compila y se corre una vez por dispositivo.
+
+- Cada dispositivo tiene un archivo `CONTRACT` con el bus que usa (`pmbus`,
+  `i2c`, `spi` o `mmio`) y los niveles que implementa (`registers`, `values`,
+  `block`), y un `REGISTROS.md` con su tabla de registros hecha desde el
+  datasheet, que se escribe y se revisa antes que el código.
+- **Capa de registros**: igual en todos los chips. No vigila qué se escribe:
+  los flags del descriptor le dicen a la herramienta qué es cada registro.
+- **Capa funcional**: propia de cada chip, solo con lo que un uso real pide.
+- **Una función hace lo que dice su nombre y nada más.** Un `set_` valida sus
+  argumentos y escribe; no consulta antes el estado del chip. Si la operación
+  tiene un riesgo, va comentado en una o dos frases junto a la función.
+- **Conversiones que dependen de otro registro** (un rango, un modo):
+  `decode` y `encode` no tocan el bus y dan `-EOPNOTSUPP`; `read_value` y
+  `write_value` leen ese registro en la misma toma del bus. Nada se guarda en
+  la instancia.
+- El programa de placa de un dispositivo va por niveles, de solo lectura a
+  escrituras, cada uno con su opción. Lleva su propia lista de lo que cada
+  nivel puede emitir y aborta ante la primera transferencia que no esté en
+  ella.
+
 ## Programas de placa
 
 - No escriben a ningún chip por defecto. Lo que escribe se pide con una opción

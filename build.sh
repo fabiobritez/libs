@@ -2,6 +2,7 @@
 # Builds one library, and the libraries in its DEPENDS, for one target.
 #
 #   ./build.sh <x86_64|armv7> <lib>        e.g. ./build.sh armv7 bus/i2c
+#                                          or  ./build.sh x86_64 device/ltc297x
 #
 # Run it inside the build image:  docker/run.sh ./build.sh armv7 bus/i2c
 # Output goes to out/<target>/{include,lib,bin}. See docs/DESIGN.md.
@@ -9,6 +10,9 @@
 # DEPENDS lists every library the library links against, transitive ones
 # included, one per line in link order (bus/pmbus before bus/i2c).
 # A library compiles against its own include/ and those in its DEPENDS only.
+#
+# A device (device/<lib>) also has a CONTRACT file with the levels of the
+# device contract it implements; on x86_64, test/contract.c checks them.
 #
 # COMMIT=<id> (docker/run.sh passes it) goes into <lib>_version(); without it,
 # "unknown".
@@ -74,6 +78,18 @@ read_deps() {
 
 read_deps "$lib"
 deps=$rd_list
+
+# A device includes transports only, never another device (ideas.md 3).
+case $lib in
+device/*)
+	for dv_d in $deps; do
+		case $dv_d in
+		bus/*) ;;
+		*) die "$lib/DEPENDS: $dv_d is not a transport (bus/...)" ;;
+		esac
+	done
+	;;
+esac
 
 # Each dependency's own dependencies must come after it in the list.
 dv_i=0
@@ -237,6 +253,58 @@ check_hardfloat() {
 	echo "   readelf -A ${1##*/}: Tag_ABI_VFP_args: VFP registers"
 }
 
+# check_contract <lib> <name> <dir for temporary files>; needs ld_inc and
+# ld_arcs. Compiles test/contract.c with the levels listed in <lib>/CONTRACT,
+# links it against the library and runs it: a signature or field that
+# drifted, a missing function, or one that does not refuse an empty
+# instance, fails here.
+check_contract() {
+	ct_l=$1
+	ct_n=$2
+	ct_tmp=$3
+	ct_up=$(echo "$ct_n" | tr 'a-z' 'A-Z') || die "tr failed"
+	ct_bus=
+	ct_levels=
+	ct_defs=
+	sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$ct_l/CONTRACT" >"$ct_tmp/contract.lst" ||
+		die "$ct_l/CONTRACT: cannot read it"
+	while read -r ct_k ct_v ct_extra; do
+		[ -z "$ct_extra" ] || die "$ct_l/CONTRACT: bad line '$ct_k $ct_v $ct_extra'"
+		case $ct_k in
+		bus)
+			case $ct_v in
+			pmbus | i2c | spi | mmio) ct_bus=$ct_v ;;
+			*) die "$ct_l/CONTRACT: unknown bus '$ct_v'" ;;
+			esac
+			;;
+		registers | values | block)
+			[ -z "$ct_v" ] || die "$ct_l/CONTRACT: bad line '$ct_k $ct_v'"
+			ct_levels="$ct_levels $ct_k"
+			ct_defs="$ct_defs -DCONTRACT_$(echo "$ct_k" | tr 'a-z' 'A-Z')"
+			;;
+		*) die "$ct_l/CONTRACT: unknown level '$ct_k'" ;;
+		esac
+	done <"$ct_tmp/contract.lst"
+	case $ct_bus in
+	'') die "$ct_l/CONTRACT: missing the 'bus' line" ;;
+	pmbus) ct_defs="$ct_defs -DCONTRACT_BUS=i2c -DCONTRACT_PMBUS -DCONTRACT_I2C_FIELDS" ;;
+	i2c) ct_defs="$ct_defs -DCONTRACT_BUS=i2c -DCONTRACT_I2C_FIELDS" ;;
+	*) ct_defs="$ct_defs -DCONTRACT_BUS=$ct_bus" ;;
+	esac
+	case "$ct_bus $ct_levels " in
+	pmbus*) ;;
+	*" block "*) die "$ct_l/CONTRACT: the block level is for bus pmbus only" ;;
+	esac
+	$cc $warn -pedantic-errors $ld_inc \
+		"-DCONTRACT_PREFIX=$ct_n" "-DCONTRACT_UPPER=$ct_up" \
+		"-DCONTRACT_HEADER=\"$ct_n.h\"" $ct_defs \
+		test/contract.c "$out/lib/lib$ct_n.a" $ld_arcs -lpthread \
+		-o "$ct_tmp/contract" ||
+		die "$ct_l: does not follow the device contract (test/contract.c)"
+	run "$ct_tmp/contract.txt" "$ct_tmp/contract"
+	echo "   contract: init$ct_levels (bus $ct_bus)"
+}
+
 # run <log> <command...>
 run() {
 	rn_log=$1
@@ -263,8 +331,7 @@ build_lib() {
 	[ -f "$bl_l/CHANGELOG.md" ] || die "$bl_l: missing CHANGELOG.md"
 	case $bl_l in
 	device/*)
-		# docs/DESIGN.md: test/contract.c, once per chip, on x86_64.
-		die "$bl_l: the device contract check (test/contract.c) is not written yet"
+		[ -f "$bl_l/CONTRACT" ] || die "$bl_l: missing CONTRACT (see test/contract.c)"
 		;;
 	esac
 
@@ -288,6 +355,14 @@ build_lib() {
 		check_symbols "$out/lib/lib$bl_n.a" "$bl_objs"
 		check_hardfloat "$out/lib/lib$bl_n.a" "$bl_objs"
 	fi
+	case $bl_l in
+	device/*)
+		# docs/DESIGN.md: test/contract.c, once per device, on x86_64.
+		if [ "$target" = x86_64 ]; then
+			check_contract "$bl_l" "$bl_n" "$bl_objs"
+		fi
+		;;
+	esac
 
 	bl_t=$bl_l/test/test_$bl_n.c
 	if [ ! -f "$bl_t" ]; then
